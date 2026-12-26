@@ -11,6 +11,14 @@
   const CONFIG_STORAGE_KEY = 'ghb_config';
   /** 独立壁纸存储键名（仅在壁纸模式按需异步加载） */
   const WALLPAPER_STORAGE_KEY = 'ghb_wallpaper';
+  /** 独立自定义桌宠存储键名（仅在选用自定义角色或打开宠物管理栏时按需异步加载） */
+  const CUSTOM_PETS_STORAGE_KEY = 'ghb_custom_pets';
+  /** 默认内置 Gemini 娘角色 ID */
+  const BUILTIN_PET_ID = 'builtin_gemini';
+  /** 自定义角色最多收藏数量与体积上限 */
+  const PET_MAX_CUSTOM_COUNT = 12;
+  const PET_MAX_MEDIA_BYTES = 3 * 1024 * 1024;
+  const PET_MAX_SPRITE_BYTES = 6 * 1024 * 1024;
   /** 旧版合并存储键名（用于首次启动自动无损迁移） */
   const LEGACY_STORAGE_KEY = 'ghb_config_v1';
   /** 兼容别名 */
@@ -604,10 +612,14 @@
       conversationAccumulation: true
     }),
 
-    /** 区块 4：原生 VP9-Alpha 透明 WebM Gemini 娘桌宠 */
+    /** 区块 4：多源桌宠引擎（默认原生 VP9-Alpha 透明 WebM Gemini 娘 + codex 精灵图 + 本地 PNG/GIF） */
     pet: Object.freeze({
-      /** 是否显示 Gemini 娘桌宠（总开关，默认开启） */
+      /** 是否显示桌宠（总开关，默认开启） */
       enabled: true,
+      /** 当前选中的角色 ID（默认 builtin_gemini 即内置 Gemini 娘真动画） */
+      activePetId: BUILTIN_PET_ID,
+      /** 当前角色渲染来源：'builtin_webm' | 'codex_sprite' | 'custom_media' */
+      activePetSource: 'builtin_webm',
       /** 16:9 渲染高度（100 ~ 280 px，默认 175px，宽度按 16:9 自动等比展开） */
       sizePx: 175,
       /** 水平停靠位置：'left' | 'center' | 'right'（默认靠右，避开左侧打字视线） */
@@ -624,6 +636,14 @@
       doNotDisturb: false,
       /** 互动音效开关（默认关闭，避免在安静环境突然出声） */
       soundEnabled: false
+    }),
+
+    /** 区块 5：右侧极简长对话导航目录 */
+    chatNav: Object.freeze({
+      /** 是否启用右侧极简长对话导航目录（默认开启） */
+      enabled: true,
+      /** 窄屏（窗口宽度 < 900px）时自动隐藏，避免挤占阅读区（默认开启） */
+      autoHideNarrow: true
     })
   });
 
@@ -957,10 +977,23 @@
       base.effects.conversationAccumulation = rawEffects.conversationAccumulation;
     }
 
-    // 规范化 pet 区块（原生 VP9-Alpha 透明 WebM 桌宠配置，并兼容旧版 scale 字段平滑迁移）
+    // 规范化 pet 区块（多源桌宠配置，兼容旧版 scale 字段平滑迁移）
     const rawPet = raw.pet && typeof raw.pet === 'object' ? raw.pet : {};
     if (typeof rawPet.enabled === 'boolean') {
       base.pet.enabled = rawPet.enabled;
+    }
+    if (typeof rawPet.activePetId === 'string' && rawPet.activePetId.trim()) {
+      base.pet.activePetId = rawPet.activePetId.trim().slice(0, 64);
+    }
+    if (
+      rawPet.activePetSource === 'builtin_webm' ||
+      rawPet.activePetSource === 'codex_sprite' ||
+      rawPet.activePetSource === 'custom_media'
+    ) {
+      base.pet.activePetSource = rawPet.activePetSource;
+    }
+    if (base.pet.activePetId === BUILTIN_PET_ID) {
+      base.pet.activePetSource = 'builtin_webm';
     }
     const rawSizePx =
       rawPet.sizePx !== undefined
@@ -1007,6 +1040,15 @@
       base.pet.soundEnabled = rawPet.soundEnabled;
     }
 
+    // 规范化 chatNav 区块（右侧极简长对话导航目录）
+    const rawChatNav = raw.chatNav && typeof raw.chatNav === 'object' ? raw.chatNav : {};
+    if (typeof rawChatNav.enabled === 'boolean') {
+      base.chatNav.enabled = rawChatNav.enabled;
+    }
+    if (typeof rawChatNav.autoHideNarrow === 'boolean') {
+      base.chatNav.autoHideNarrow = rawChatNav.autoHideNarrow;
+    }
+
     return base;
   }
 
@@ -1038,7 +1080,12 @@
     STORAGE_KEY,
     CONFIG_STORAGE_KEY,
     WALLPAPER_STORAGE_KEY,
+    CUSTOM_PETS_STORAGE_KEY,
     LEGACY_STORAGE_KEY,
+    BUILTIN_PET_ID,
+    PET_MAX_CUSTOM_COUNT,
+    PET_MAX_MEDIA_BYTES,
+    PET_MAX_SPRITE_BYTES,
     WALLPAPER_MAX_DIMENSION,
     WALLPAPER_DEFAULT_QUALITY,
     TARGET_WALLPAPER_BYTES,

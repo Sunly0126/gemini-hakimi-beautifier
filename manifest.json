@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gemini Hakimi Beautifier",
-  "version": "0.3.1",
-  "description": "适配 Gemini 网页版的纯前端视觉增强与护眼美化扩展（护眼暖光滤镜、代码块柔化、背景/侧边栏美化、多配色与冰霜输入框边框、四层氛围特效及 VP9 透明动画 Gemini 娘桌宠）。",
+  "version": "1.0.0",
+  "description": "适配 Gemini 网页版的纯本地视觉增强与护眼美化扩展：暖光护眼、四模式背景与高对比侧边栏、代码块高亮、输入框特效、多源桌宠、本地额度微条与长对话导航目录。",
   "permissions": [
     "storage"
   ],
@@ -35,7 +35,9 @@
         "src/theme-engine.js",
         "src/input-fx-themes.js",
         "src/effects-engine.js",
+        "src/pet-sprite-renderer.js",
         "src/pet-engine.js",
+        "src/chat-nav.js",
         "src/panel-ui.js",
         "src/content.js"
       ],
@@ -47,6 +49,7 @@
       "resources": [
         "assets/pet/webm/*.webm",
         "assets/pet/sprites/*",
+        "assets/pet/spritesheets/*",
         "assets/pet/sounds/*"
       ],
       "matches": [

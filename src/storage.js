@@ -24,6 +24,121 @@
     throw new Error('当前环境不支持 chrome.storage.local');
   }
 
+  const QUOTA_MESSAGE =
+    '本地存储空间不足（Chrome 10MB 上限），请删除部分壁纸或自定义角色后再试';
+  const QUOTA_HEADROOM_RATIO = 0.98;
+
+  /**
+   * 判断错误是否为 chrome.storage 配额不足
+   * @param {unknown} err
+   */
+  function isQuotaError(err) {
+    const text = String((err && (err.message || err.name)) || err || '');
+    return /QUOTA_BYTES|QuotaExceeded|quota/i.test(text);
+  }
+
+  /**
+   * 将底层存储异常转换为可读中文错误
+   * @param {unknown} err
+   */
+  function toReadableStorageError(err) {
+    if (isQuotaError(err)) {
+      const e = new Error(QUOTA_MESSAGE);
+      e.code = 'GHB_QUOTA';
+      return e;
+    }
+    const e = new Error(`本地存储写入失败：${(err && err.message) || '未知错误'}`);
+    e.code = 'GHB_STORAGE_WRITE';
+    return e;
+  }
+
+  /**
+   * 统一安全写入：同时捕获同步异常、Promise 拒绝与 chrome.runtime.lastError，配额不足时给出中文提示
+   * @param {Record<string, unknown>} payload
+   * @returns {Promise<void>}
+   */
+  function safeStorageSet(payload) {
+    return new Promise((resolve, reject) => {
+      let area;
+      try {
+        area = getStorageArea();
+      } catch (err) {
+        reject(toReadableStorageError(err));
+        return;
+      }
+      try {
+        area.set(payload, () => {
+          const lastErr = chrome.runtime && chrome.runtime.lastError;
+          if (lastErr) {
+            reject(toReadableStorageError(lastErr));
+            return;
+          }
+          resolve();
+        });
+      } catch (err) {
+        reject(toReadableStorageError(err));
+      }
+    });
+  }
+
+  /**
+   * 估算待写入值序列化后的字节数（UTF-8，含键名）
+   * @param {string} key
+   * @param {unknown} value
+   */
+  function estimateEntryBytes(key, value) {
+    let json = '';
+    try {
+      json = JSON.stringify(value) || '';
+    } catch (_err) {
+      return 0;
+    }
+    if (typeof TextEncoder === 'function') {
+      return new TextEncoder().encode(key + json).length;
+    }
+    return key.length + json.length;
+  }
+
+  function getBytesInUse(keys) {
+    return new Promise((resolve) => {
+      try {
+        const area = getStorageArea();
+        if (typeof area.getBytesInUse !== 'function') {
+          resolve(null);
+          return;
+        }
+        area.getBytesInUse(keys, (bytes) => {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve(null);
+            return;
+          }
+          resolve(typeof bytes === 'number' ? bytes : null);
+        });
+      } catch (_err) {
+        resolve(null);
+      }
+    });
+  }
+
+  /**
+   * 写入前配额预检：当前总占用 - 该键已占用 + 新值估算 > 上限时提前抛出中文提示
+   * @param {string} key
+   * @param {unknown} value
+   */
+  async function assertQuotaAllows(key, value) {
+    const total = await getBytesInUse(null);
+    if (total === null) return; // 环境不支持预检时交给 safeStorageSet 兜底
+    const existing = (await getBytesInUse(key)) || 0;
+    const area = getStorageArea();
+    const quota = (area && area.QUOTA_BYTES) || 10485760;
+    const projected = total - existing + estimateEntryBytes(key, value);
+    if (projected > quota * QUOTA_HEADROOM_RATIO) {
+      const e = new Error(QUOTA_MESSAGE);
+      e.code = 'GHB_QUOTA';
+      throw e;
+    }
+  }
+
   /**
    * 规范化独立壁纸存储结构
    * @param {unknown} raw
@@ -103,7 +218,7 @@
   async function saveLightConfig(nextConfig) {
     const area = getStorageArea();
     const light = Config.stripWallpaperData(nextConfig);
-    await area.set({ [Config.CONFIG_STORAGE_KEY]: light });
+    await safeStorageSet({ [Config.CONFIG_STORAGE_KEY]: light });
     return light;
   }
 
@@ -129,7 +244,8 @@
       await area.remove(Config.WALLPAPER_STORAGE_KEY);
       return payload;
     }
-    await area.set({ [Config.WALLPAPER_STORAGE_KEY]: payload });
+    await assertQuotaAllows(Config.WALLPAPER_STORAGE_KEY, payload);
+    await safeStorageSet({ [Config.WALLPAPER_STORAGE_KEY]: payload });
     return payload;
   }
 
@@ -280,6 +396,242 @@
   }
 
   /**
+   * 规范化单个自定义宠物记录（支持 codex_sprite 与 custom_media）
+   * @param {unknown} raw
+   */
+  function normalizeCustomPetRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : '';
+    if (!id || id === Config.BUILTIN_PET_ID) return null;
+
+    const source =
+      raw.source === 'codex_sprite' || raw.source === 'custom_media' ? raw.source : '';
+    if (!source) return null;
+
+    const name =
+      typeof raw.name === 'string' && raw.name.trim()
+        ? raw.name.trim().slice(0, 24)
+        : source === 'codex_sprite'
+          ? '精灵桌宠'
+          : '自定义桌宠';
+
+    const thumb =
+      typeof raw.thumbnailDataUrl === 'string' && raw.thumbnailDataUrl.startsWith('data:image/')
+        ? raw.thumbnailDataUrl
+        : '';
+
+    const base = {
+      id,
+      name,
+      source,
+      createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
+      pixelated:
+        typeof raw.pixelated === 'boolean' ? raw.pixelated : source === 'codex_sprite',
+      thumbnailDataUrl: thumb
+    };
+
+    if (source === 'codex_sprite') {
+      const sp = raw.sprite && typeof raw.sprite === 'object' ? raw.sprite : null;
+      if (!sp || typeof sp.dataUrl !== 'string' || !sp.dataUrl.startsWith('data:image/')) {
+        return null;
+      }
+      const cols = Config.clampNumber(sp.cols, 1, 24, 8);
+      const rows = Config.clampNumber(sp.rows, 1, 24, 9);
+      const rowFrameCounts = Array.isArray(sp.rowFrameCounts)
+        ? sp.rowFrameCounts.slice(0, rows).map((n) => Config.clampNumber(n, 0, cols, cols))
+        : [];
+      base.sprite = {
+        dataUrl: sp.dataUrl,
+        width: Config.clampNumber(sp.width, 1, 16384, 1536),
+        height: Config.clampNumber(sp.height, 1, 16384, 1872),
+        cols,
+        rows,
+        version: sp.version === 'v2' ? 'v2' : sp.version === 'custom' ? 'custom' : 'v1',
+        rowFrameCounts,
+        sizeBytes: Config.clampNumber(sp.sizeBytes, 0, 20 * 1024 * 1024, sp.dataUrl.length)
+      };
+      return base;
+    }
+
+    const md = raw.media && typeof raw.media === 'object' ? raw.media : null;
+    if (!md || typeof md.mainDataUrl !== 'string' || !md.mainDataUrl.startsWith('data:image/')) {
+      return null;
+    }
+    base.media = {
+      mainDataUrl: md.mainDataUrl,
+      thinkingDataUrl:
+        typeof md.thinkingDataUrl === 'string' && md.thinkingDataUrl.startsWith('data:image/')
+          ? md.thinkingDataUrl
+          : '',
+      clickDataUrl:
+        typeof md.clickDataUrl === 'string' && md.clickDataUrl.startsWith('data:image/')
+          ? md.clickDataUrl
+          : '',
+      width: Config.clampNumber(md.width, 1, 8192, 256),
+      height: Config.clampNumber(md.height, 1, 8192, 256),
+      mimeType: typeof md.mimeType === 'string' ? md.mimeType.slice(0, 40) : 'image/png',
+      sizeBytes: Config.clampNumber(md.sizeBytes, 0, 10 * 1024 * 1024, md.mainDataUrl.length)
+    };
+    return base;
+  }
+
+  /**
+   * 规范化独立自定义宠物存储载荷（ghb_custom_pets）
+   * @param {unknown} raw
+   */
+  function normalizeCustomPetsPayload(raw) {
+    const rawList =
+      raw && typeof raw === 'object' && Array.isArray(raw.pets)
+        ? raw.pets
+        : Array.isArray(raw)
+          ? raw
+          : [];
+    const seen = new Set();
+    const pets = [];
+    const maxCount = Config.PET_MAX_CUSTOM_COUNT || 12;
+
+    for (let i = 0; i < rawList.length && pets.length < maxCount; i += 1) {
+      const normalized = normalizeCustomPetRecord(rawList[i]);
+      if (normalized && !seen.has(normalized.id)) {
+        seen.add(normalized.id);
+        pets.push(normalized);
+      }
+    }
+    return { version: 1, pets };
+  }
+
+  /**
+   * 按需异步读取所有自定义桌宠（仅访问 ghb_custom_pets，绝不混入 ghb_config 或 ghb_wallpaper）
+   * @returns {Promise<Array<ReturnType<typeof normalizeCustomPetRecord>>>}
+   */
+  async function loadCustomPets() {
+    const area = getStorageArea();
+    const res = await area.get(Config.CUSTOM_PETS_STORAGE_KEY);
+    return normalizeCustomPetsPayload(res ? res[Config.CUSTOM_PETS_STORAGE_KEY] : null).pets;
+  }
+
+  /**
+   * 读取 ghb_custom_pets 原始条目数组（不做校验过滤，用于写回时保留未知/异常条目）
+   * @returns {Promise<any[]>}
+   */
+  async function loadRawCustomPets() {
+    const area = getStorageArea();
+    const res = await area.get(Config.CUSTOM_PETS_STORAGE_KEY);
+    const raw = res ? res[Config.CUSTOM_PETS_STORAGE_KEY] : null;
+    if (raw && typeof raw === 'object' && Array.isArray(raw.pets)) return raw.pets.slice();
+    if (Array.isArray(raw)) return raw.slice();
+    return [];
+  }
+
+  function findRawPetIndex(rawList, petId) {
+    return rawList.findIndex(
+      (item) =>
+        item && typeof item === 'object' && typeof item.id === 'string' && item.id.trim().slice(0, 64) === petId
+    );
+  }
+
+  /**
+   * 带配额预检的自定义宠物整库写回
+   * @param {any[]} rawList
+   */
+  async function writeRawCustomPets(rawList) {
+    const value = { version: 1, pets: rawList };
+    await assertQuotaAllows(Config.CUSTOM_PETS_STORAGE_KEY, value);
+    await safeStorageSet({ [Config.CUSTOM_PETS_STORAGE_KEY]: value });
+  }
+
+  /**
+   * 新增或覆盖保存单个自定义桌宠到 ghb_custom_pets
+   * @param {object} petRecord
+   */
+  async function saveCustomPet(petRecord) {
+    const normalized = normalizeCustomPetRecord(petRecord);
+    if (!normalized) {
+      throw new Error('自定义宠物数据无效，请重新选择图片');
+    }
+
+    const rawList = await loadRawCustomPets();
+    const validCount = normalizeCustomPetsPayload({ pets: rawList }).pets.length;
+    const idx = findRawPetIndex(rawList, normalized.id);
+    const maxCount = Config.PET_MAX_CUSTOM_COUNT || 12;
+
+    let nextRaw;
+    if (idx >= 0) {
+      nextRaw = rawList.slice();
+      nextRaw[idx] = normalized;
+    } else {
+      if (validCount >= maxCount) {
+        throw new Error(`最多保存 ${maxCount} 个自定义角色，请先删除不需要的角色后再导入`);
+      }
+      nextRaw = [...rawList, normalized];
+    }
+
+    await writeRawCustomPets(nextRaw);
+    return normalizeCustomPetsPayload({ pets: nextRaw }).pets;
+  }
+
+  /**
+   * 局部更新单个自定义角色的元信息（如像素锐化开关、名称或手动调整行列后的网格数据）
+   * @param {string} petId
+   * @param {(item: any) => any} mutator
+   */
+  async function updateCustomPet(petId, mutator) {
+    const rawList = await loadRawCustomPets();
+    const idx = findRawPetIndex(rawList, petId);
+    if (idx < 0) return normalizeCustomPetsPayload({ pets: rawList }).pets;
+
+    const currentValid = normalizeCustomPetRecord(rawList[idx]);
+    if (!currentValid) {
+      throw new Error('该自定义角色数据已损坏，无法修改，请删除后重新导入');
+    }
+    const draft = JSON.parse(JSON.stringify(currentValid));
+    const updated = normalizeCustomPetRecord(mutator(draft) || draft);
+    if (!updated) {
+      throw new Error('自定义角色更新后的数据无效，已取消修改');
+    }
+
+    const nextRaw = rawList.slice();
+    nextRaw[idx] = updated;
+    await writeRawCustomPets(nextRaw);
+    return normalizeCustomPetsPayload({ pets: nextRaw }).pets;
+  }
+
+  /**
+   * 删除单个自定义桌宠
+   * @param {string} petId
+   */
+  async function deleteCustomPet(petId) {
+    const rawList = await loadRawCustomPets();
+    const nextRaw = rawList.filter(
+      (item) => !(item && typeof item === 'object' && typeof item.id === 'string' && item.id.trim().slice(0, 64) === petId)
+    );
+    await safeStorageSet({
+      [Config.CUSTOM_PETS_STORAGE_KEY]: { version: 1, pets: nextRaw }
+    });
+    return normalizeCustomPetsPayload({ pets: nextRaw }).pets;
+  }
+
+  /**
+   * 监听独立自定义宠物列表（ghb_custom_pets）变更，实现多标签页同步
+   * @param {(pets: Array<any>) => void} listener
+   */
+  function onCustomPetsChange(listener) {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.onChanged) {
+      return () => {};
+    }
+    const handler = (changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (!changes[Config.CUSTOM_PETS_STORAGE_KEY]) return;
+      const payload = normalizeCustomPetsPayload(changes[Config.CUSTOM_PETS_STORAGE_KEY].newValue);
+      listener(payload.pets);
+    };
+    chrome.storage.onChanged.addListener(handler);
+    return () => {
+      chrome.storage.onChanged.removeListener(handler);
+    };
+  }
+
+  /**
    * 估算 DataURL 字节长度（纯 ASCII 字符串 length 即字节数，无需构造 Blob 拷贝大字符串）
    * @param {string} str
    * @returns {number}
@@ -422,6 +774,8 @@
   }
 
   GHB.Storage = {
+    safeStorageSet,
+    isQuotaError,
     loadLightConfig,
     saveLightConfig,
     loadWallpaper,
@@ -433,6 +787,11 @@
     resetConfig,
     onConfigChange,
     onWallpaperChange,
+    loadCustomPets,
+    saveCustomPet,
+    updateCustomPet,
+    deleteCustomPet,
+    onCustomPetsChange,
     compressImageToWebP
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

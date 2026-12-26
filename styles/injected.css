@@ -369,7 +369,7 @@ html.ghb-bg-mode-solid mobile-controls {
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(button, a, [role="button"], span, h1, h2, .logo-text, .model-name) {
+  ) :is(button, a, [role="button"], span, h1, h2, .logo-text, .model-name):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
     color: var(--ghb-mobile-header-text) !important;
   }
 
@@ -380,7 +380,7 @@ html.ghb-bg-mode-solid mobile-controls {
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(mat-icon, button svg, [role="button"] svg) {
+  ) :is(mat-icon, button svg, [role="button"] svg):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
     color: var(--ghb-mobile-header-icon) !important;
   }
 
@@ -391,7 +391,7 @@ html.ghb-bg-mode-solid mobile-controls {
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(button:hover, [role="button"]:hover) {
+  ) :is(button:hover, [role="button"]:hover):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
     background-color: var(--ghb-mobile-header-hover) !important;
   }
 }
@@ -467,7 +467,7 @@ html.ghb-sidebar-active :is(bard-sidenav, mat-sidenav, side-navigation-v2, side-
   [role="button"]:hover,
   .conversation:hover,
   .selected
-) {
+):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
   background-color: var(--ghb-sidebar-hover) !important;
 }
 
@@ -478,7 +478,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   .mat-drawer,
   side-navigation-v2,
   side-navigation-content
-) :is(a, button, [role="button"], span, p, h1, h2, h3, label, .conversation-title, .title) {
+) :is(a, button, [role="button"], span, p, h1, h2, h3, label, .conversation-title, .title):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
   color: var(--ghb-sidebar-text) !important;
 }
 
@@ -488,7 +488,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   .mat-drawer,
   side-navigation-v2,
   side-navigation-content
-) :is(mat-icon, .mat-icon, button svg, [role="button"] svg, a svg) {
+) :is(mat-icon, .mat-icon, button svg, [role="button"] svg, a svg):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
   color: var(--ghb-sidebar-icon) !important;
 }
 
@@ -498,7 +498,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   .mat-drawer,
   side-navigation-v2,
   side-navigation-content
-) mat-icon svg {
+) mat-icon svg:not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
   fill: currentColor !important;
 }
 
@@ -508,7 +508,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   .mat-drawer,
   side-navigation-v2,
   side-navigation-content
-) :is(.location-footer, .sidenav-footer, .subtitle, .secondary-text) {
+) :is(.location-footer, .sidenav-footer, .subtitle, .secondary-text):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
   color: var(--ghb-sidebar-text-muted) !important;
 }
 
@@ -790,7 +790,7 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   --mat-icon-color: #CBD5E1 !important;
 }
 
-/* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框 */
+/* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框（使用 overflow: clip 保留圆角裁切且绝不破坏内部 sticky 顶栏） */
 :is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
   code-block .code-block,
   .code-block
@@ -800,14 +800,19 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   border: 1px solid rgba(148, 163, 184, 0.24) !important;
   border-radius: 12px !important;
   box-shadow: 0 4px 16px rgba(15, 23, 34, 0.10) !important;
-  overflow: hidden;
+  overflow: clip !important;
 }
 
-/* 代码块顶部语言标签栏（Bash / Markdown 等）与操作按钮 */
+/* 代码块顶部语言标签栏（Bash / Markdown 等）与操作按钮：显式加固吸顶跟随与不透明深色底 */
 :is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 6 !important;
+  border-radius: 11px 11px 0 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
   background-color: #252B36 !important;
   background-image: none !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
@@ -1124,7 +1129,7 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
    - 严格限定在对话气泡与回复宿主，绝不触碰输入框、侧边栏或底部回到底部箭头按钮（↓）。
    ========================================================================== */
 
-/* 10.1 Gemini 回复悬浮护眼卡片（收窄居中包裹正文，四周留出清晰背景视野，绝不延伸至右上角 Share 下方） */
+/* 10.1 Gemini 回复悬浮护眼卡片（统一锁定为面板设定的固定目标宽度并居中，短回复不缩窄、长代码块不撑爆） */
 html.ghb-bg-mode-floating :is(
   model-response,
   response-container:not(model-response response-container),
@@ -1133,9 +1138,9 @@ html.ghb-bg-mode-floating :is(
   display: block !important;
   position: relative !important;
   box-sizing: border-box !important;
-  width: fit-content !important;
-  min-width: min(360px, calc(100% - 32px)) !important;
-  max-width: min(var(--ghb-card-max-width, 760px), calc(100% - 48px)) !important;
+  width: min(calc(100% - 32px), var(--ghb-card-max-width, 760px)) !important;
+  max-width: var(--ghb-card-max-width, 760px) !important;
+  min-width: 0 !important;
   border-radius: 20px !important;
   padding: 16px 22px !important;
   margin-top: 12px !important;
@@ -1160,10 +1165,25 @@ html.ghb-bg-mode-floating :is(
     background-color 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.22s ease,
+    width 0.2s ease,
     max-width 0.2s ease;
 }
 
 /* 透出回复卡片统一磨砂底色，收敛内部子容器多余的左右大留白与缩进，并确保宽内容可正常滚动不撑破卡片 */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) > *,
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) > * > * {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
 html.ghb-bg-mode-floating :is(
   model-response,
   response-container:not(model-response response-container),
@@ -1181,21 +1201,24 @@ html.ghb-bg-mode-floating :is(
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
+  width: 100% !important;
   max-width: 100% !important;
   min-width: 0 !important;
+  box-sizing: border-box !important;
   padding-left: 0 !important;
   padding-right: 0 !important;
   margin-left: 0 !important;
   margin-right: 0 !important;
 }
 
-/* 卡片内代码块与 pre 保持横向滚动且严防撑破收窄后的浮卡 */
+/* 卡片内代码块与 pre 保持横向滚动且严防撑破浮卡；外框仅使用 overflow: clip 保护顶栏 sticky 吸顶 */
 html.ghb-bg-mode-floating :is(
   model-response,
   response-container:not(model-response response-container),
   [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(code-block, .code-block, pre) {
+) :is(code-block, .code-block, .formatted-code-block-internal-container, .code-container, pre) {
   max-width: 100% !important;
+  min-width: 0 !important;
   box-sizing: border-box !important;
 }
 
@@ -1203,15 +1226,36 @@ html.ghb-bg-mode-floating :is(
   model-response,
   response-container:not(model-response response-container),
   [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) pre {
+) :is(code-block, .code-block) {
+  overflow: clip !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(code-block .code-block-decoration, .code-block .code-block-decoration) {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 6 !important;
+  border-radius: 11px 11px 0 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(.code-container, pre) {
   overflow-x: auto !important;
 }
 
-/* 10.2 用户提问悬浮护眼气泡卡片（与收窄后的回复卡片对齐同一视野中轴，以轻微色调区分“我问的”和“AI 答的”） */
+/* 10.2 用户提问悬浮护眼气泡卡片（外层与 AI 回复卡片同宽对齐中轴，内部短气泡保持自然宽度靠右对齐） */
 html.ghb-bg-mode-floating user-query {
   display: block;
   box-sizing: border-box;
-  max-width: min(var(--ghb-card-max-width, 760px), calc(100% - 48px)) !important;
+  width: min(calc(100% - 32px), var(--ghb-card-max-width, 760px)) !important;
+  max-width: var(--ghb-card-max-width, 760px) !important;
   margin-top: 14px !important;
   margin-bottom: 12px !important;
   margin-inline: auto !important;
@@ -1366,6 +1410,7 @@ html.ghb-bg-mode-floating[data-ghb-card-tone="dark"] :is(
 ) :is(code-block .code-block, .code-block) {
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 12px;
+  overflow: clip !important;
 }
 
 /* ==========================================================================
@@ -1845,5 +1890,177 @@ html.ghb-bg-active pre {
   }
   100% {
     transform: scale(1, 1);
+  }
+}
+
+/* 阶段 4：多源自定义宠物渲染层（codex_sprite 精灵图 Canvas & custom_media PNG/WebP/GIF） */
+#ghb-pet-stage.ghb-pet-mode-custom .ghb-pet-poster,
+#ghb-pet-stage.ghb-pet-mode-custom .ghb-pet-video {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+#ghb-pet-stage .ghb-pet-custom-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  background: transparent;
+  pointer-events: none;
+  z-index: 3;
+}
+
+#ghb-pet-stage .ghb-pet-custom-layer.ghb-pet-custom-active {
+  display: flex;
+}
+
+#ghb-pet-stage .ghb-pet-sprite-canvas,
+#ghb-pet-stage .ghb-pet-media-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  background: transparent !important;
+  border: 0;
+  outline: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: center bottom;
+}
+
+/* 像素角色可选锐化（pixelated） */
+#ghb-pet-stage .ghb-pet-custom-layer.ghb-pet-pixelated .ghb-pet-sprite-canvas,
+#ghb-pet-stage .ghb-pet-custom-layer.ghb-pet-pixelated .ghb-pet-media-img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* 自定义 PNG / GIF 轻柔呼吸、思考浮动与开心小跳动效（让静态透明 PNG 也能活起来） */
+@keyframes ghb-pet-media-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) scale(1.012, 0.99);
+  }
+}
+
+@keyframes ghb-pet-media-think {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(-1.5px, -4px, 0) rotate(-2.2deg);
+  }
+  75% {
+    transform: translate3d(1.5px, -4px, 0) rotate(2.2deg);
+  }
+}
+
+@keyframes ghb-pet-media-happy {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  28% {
+    transform: translate3d(0, -9px, 0) scale(1.04, 0.97);
+  }
+  55% {
+    transform: translate3d(0, 0, 0) scale(0.97, 1.03);
+  }
+  78% {
+    transform: translate3d(0, -5px, 0) scale(1.02, 0.99);
+  }
+}
+
+#ghb-pet-stage .ghb-pet-custom-layer[data-ghb-custom-source="custom_media"][data-ghb-custom-state="idle"] .ghb-pet-media-img,
+#ghb-pet-stage .ghb-pet-custom-layer[data-ghb-custom-source="custom_media"][data-ghb-custom-state="typing"] .ghb-pet-media-img {
+  animation: ghb-pet-media-breathe 3.4s ease-in-out infinite;
+}
+
+#ghb-pet-stage .ghb-pet-custom-layer[data-ghb-custom-source="custom_media"][data-ghb-custom-state="thinking"] .ghb-pet-media-img {
+  animation: ghb-pet-media-think 1.7s ease-in-out infinite;
+}
+
+#ghb-pet-stage .ghb-pet-custom-layer[data-ghb-custom-source="custom_media"][data-ghb-custom-state="click"] .ghb-pet-media-img,
+#ghb-pet-stage .ghb-pet-custom-layer[data-ghb-custom-source="custom_media"][data-ghb-custom-state="delivered"] .ghb-pet-media-img {
+  animation: ghb-pet-media-happy 0.72s ease-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ghb-pet-stage .ghb-pet-custom-layer .ghb-pet-media-img {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   13. 右侧极简长对话导航目录宿主与跳转定位 1.2s 淡光边框闪动提示
+   ========================================================================== */
+
+#ghb-nav-host {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483635;
+  pointer-events: none;
+}
+
+@keyframes ghb-nav-jump-flash-light {
+  0% {
+    box-shadow: 0 0 0 0 rgba(90, 143, 116, 0);
+  }
+  20% {
+    box-shadow:
+      0 0 0 2.5px rgba(90, 143, 116, 0.72),
+      0 0 18px rgba(90, 143, 116, 0.28);
+  }
+  58% {
+    box-shadow:
+      0 0 0 2px rgba(90, 143, 116, 0.44),
+      0 0 14px rgba(90, 143, 116, 0.16);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(90, 143, 116, 0);
+  }
+}
+
+@keyframes ghb-nav-jump-flash-dark {
+  0% {
+    box-shadow: 0 0 0 0 rgba(140, 201, 170, 0);
+  }
+  20% {
+    box-shadow:
+      0 0 0 2.5px rgba(140, 201, 170, 0.78),
+      0 0 20px rgba(140, 201, 170, 0.32);
+  }
+  58% {
+    box-shadow:
+      0 0 0 2px rgba(140, 201, 170, 0.46),
+      0 0 14px rgba(140, 201, 170, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(140, 201, 170, 0);
+  }
+}
+
+.ghb-nav-jump-flash {
+  animation: ghb-nav-jump-flash-light 1.2s ease-out 1 !important;
+}
+
+html[data-ghb-page-theme="dark"] .ghb-nav-jump-flash,
+html.ghb-bg-mode-floating[data-ghb-card-tone="dark"] .ghb-nav-jump-flash {
+  animation: ghb-nav-jump-flash-dark 1.2s ease-out 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghb-nav-jump-flash {
+    animation: none !important;
+    outline: 2px solid rgba(90, 143, 116, 0.65) !important;
+    outline-offset: 2px !important;
   }
 }

@@ -786,8 +786,6 @@
       const prevState = this._state;
       this._state = nextState;
 
-      console.debug('[GHB State]', nextState);
-
       this._stateListeners.forEach((cb) => {
         try {
           cb(nextState, prevState);

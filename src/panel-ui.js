@@ -888,6 +888,241 @@
         color: #ffd4d4;
       }
 
+      /* 阶段 4：我的宠物栏与折叠式多源导入面板 */
+      .ghb-pet-roster {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 7px;
+      }
+
+      .ghb-pet-slot {
+        position: relative;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.045);
+        padding: 7px 6px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        color: #eef4f1;
+        transition: all 0.16s ease;
+        text-align: center;
+        min-width: 0;
+      }
+
+      .ghb-pet-slot:hover {
+        background: rgba(255, 255, 255, 0.095);
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+
+      .ghb-pet-slot.ghb-active {
+        background: rgba(124, 173, 145, 0.22);
+        border-color: rgba(158, 212, 180, 0.72);
+        box-shadow: inset 0 0 0 1px rgba(158, 212, 180, 0.24);
+      }
+
+      .ghb-pet-thumb-box {
+        width: 48px;
+        height: 48px;
+        border-radius: 9px;
+        background: rgba(0, 0, 0, 0.22);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+
+      .ghb-pet-thumb {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+
+      .ghb-pet-thumb.ghb-pixelated {
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+      }
+
+      .ghb-pet-slot-name {
+        width: 100%;
+        font-size: 11px;
+        font-weight: 500;
+        color: #f3f7f5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .ghb-pet-slot-tag {
+        font-size: 9.5px;
+        color: rgba(226, 235, 231, 0.58);
+        white-space: nowrap;
+      }
+
+      .ghb-pet-del-btn {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(24, 29, 34, 0.82);
+        color: rgba(255, 206, 206, 0.88);
+        font-size: 12px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease, background-color 0.14s ease;
+        padding: 0;
+      }
+
+      .ghb-pet-slot:hover .ghb-pet-del-btn,
+      .ghb-pet-slot:focus-within .ghb-pet-del-btn,
+      .ghb-pet-del-btn.ghb-del-armed {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .ghb-pet-del-btn:hover,
+      .ghb-pet-del-btn.ghb-del-armed {
+        background: rgba(214, 78, 78, 0.88);
+        color: #ffffff;
+      }
+
+      .ghb-pet-custom-bar {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .ghb-pet-grid-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ghb-num-input {
+        width: 52px;
+        height: 28px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(0, 0, 0, 0.28);
+        color: #f3f7f5;
+        padding: 0 7px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        outline: none;
+      }
+
+      .ghb-num-input:focus {
+        border-color: rgba(158, 212, 180, 0.72);
+      }
+
+      .ghb-text-input {
+        width: 100%;
+        height: 32px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(0, 0, 0, 0.26);
+        color: #f3f7f5;
+        padding: 0 10px;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .ghb-text-input:focus {
+        border-color: rgba(158, 212, 180, 0.72);
+      }
+
+      .ghb-dropzone {
+        border: 1px dashed rgba(255, 255, 255, 0.24);
+        border-radius: 10px;
+        padding: 10px;
+        background: rgba(0, 0, 0, 0.18);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 0.16s ease, background-color 0.16s ease;
+      }
+
+      .ghb-dropzone:hover,
+      .ghb-dropzone.ghb-dragover {
+        border-color: rgba(158, 212, 180, 0.76);
+        background: rgba(109, 161, 134, 0.14);
+      }
+
+      .ghb-import-preview-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .ghb-import-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px;
+        border-radius: 11px;
+        background: rgba(0, 0, 0, 0.22);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+      }
+
+      .ghb-optional-slots {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 7px;
+      }
+
+      .ghb-mini-upload-btn {
+        height: 28px;
+        border-radius: 7px;
+        border: 1px dashed rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.05);
+        color: rgba(235, 242, 239, 0.85);
+        font-size: 11px;
+        cursor: pointer;
+        padding: 0 7px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: all 0.14s ease;
+      }
+
+      .ghb-mini-upload-btn:hover {
+        background: rgba(255, 255, 255, 0.11);
+        border-color: rgba(158, 212, 180, 0.56);
+      }
+
+      .ghb-mini-upload-btn.ghb-has-file {
+        border-style: solid;
+        border-color: rgba(154, 210, 178, 0.52);
+        background: rgba(109, 161, 134, 0.2);
+        color: #effaf3;
+      }
+
       .ghb-hidden {
         display: none !important;
       }
@@ -913,11 +1148,26 @@
      */
     constructor(options) {
       this._config = Config.normalizeConfig(options.initialConfig);
+      this._customPets = Array.isArray(options.initialCustomPets) ? options.initialCustomPets : [];
       this._onConfigChange = options.onConfigChange;
       this._onWallpaperChange = typeof options.onWallpaperChange === 'function' ? options.onWallpaperChange : null;
       this._onNeedWallpaper = typeof options.onNeedWallpaper === 'function' ? options.onNeedWallpaper : null;
+      this._onNeedCustomPets = typeof options.onNeedCustomPets === 'function' ? options.onNeedCustomPets : null;
+      this._onSaveCustomPet = typeof options.onSaveCustomPet === 'function' ? options.onSaveCustomPet : null;
+      this._onUpdateCustomPet = typeof options.onUpdateCustomPet === 'function' ? options.onUpdateCustomPet : null;
+      this._onDeleteCustomPet = typeof options.onDeleteCustomPet === 'function' ? options.onDeleteCustomPet : null;
       this._onPreviewPetAction = typeof options.onPreviewPetAction === 'function' ? options.onPreviewPetAction : null;
+      this._onNeedBuiltinProbe = typeof options.onNeedBuiltinProbe === 'function' ? options.onNeedBuiltinProbe : null;
+      // 内置 WebM 素材是否存在（null=未探测，true=可用，false=未安装）
+      this._builtinWebmAvailable = null;
       this._onReset = options.onReset;
+
+      this._petImporterOpen = false;
+      this._petImportTab = 'codex_sprite';
+      this._petImportBusy = false;
+      this._petDeleteArmedId = '';
+      this._petDeleteTimer = null;
+      this._petDraft = this._createEmptyPetDraft();
 
       this._host = null;
       this._shadow = null;
@@ -1585,6 +1835,33 @@
                   </div>
                 </div>
               </div>
+
+              <!-- 右侧极简长对话导航开关卡片 -->
+              <div class="ghb-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">长对话右侧导航</div>
+                    <div class="ghb-card-desc">对话达 2 轮及以上时在右侧显示极细导轨，悬停展开提问目录并一键跳转</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭长对话右侧导航">
+                    <input type="checkbox" id="ghb-chatnav-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-card-head" id="ghb-chatnav-narrow-wrap">
+                  <div>
+                    <div class="ghb-card-title" style="font-size:12.5px;">窄屏时自动隐藏</div>
+                    <div class="ghb-card-desc">窗口宽度小于 900px 时自动隐身，不挤占正文阅读区</div>
+                  </div>
+                  <label class="ghb-switch" title="窄屏时自动隐藏右侧导航">
+                    <input type="checkbox" id="ghb-chatnav-narrow-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+              </div>
             </section>
 
             <!-- 分区 2：输入框美化（阶段 2 & 2.5） -->
@@ -1802,18 +2079,137 @@
               </div>
             </section>
 
-            <!-- 分区 4：小桌宠（原生 VP9-Alpha 透明 WebM 动画引擎） -->
+            <!-- 分区 4：小桌宠（阶段 4 多源自定义换宠引擎：默认 Gemini 娘 + codexpet 精灵图 + 本地 PNG/GIF） -->
             <section id="ghb-section-pet" data-ghb-section="pet" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
               <div class="ghb-card">
                 <div class="ghb-card-head">
                   <div>
-                    <div class="ghb-card-title">显示 Gemini 娘桌宠</div>
-                    <div class="ghb-card-desc">A/B 双缓冲透明 WebM 真动画，联动 AI 思考/完成状态，左键点击互动、左右慢拖微调位置</div>
+                    <div class="ghb-card-title">显示桌宠</div>
+                    <div class="ghb-card-desc">联动 AI 思考/完成状态，左键点击互动、左右慢拖微调位置</div>
                   </div>
-                  <label class="ghb-switch" title="开启或关闭 Gemini 娘桌宠">
+                  <label class="ghb-switch" title="开启或关闭桌宠">
                     <input type="checkbox" id="ghb-pet-toggle" />
                     <span class="ghb-switch-track"></span>
                   </label>
+                </div>
+              </div>
+
+              <!-- 我的宠物栏（默认 Gemini 娘 + 多角色收藏切换 + 折叠式多源导入） -->
+              <div class="ghb-card" id="ghb-pet-roster-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">我的宠物栏</div>
+                    <div class="ghb-card-desc">一键切换默认 Gemini 娘、社区精灵图或本地 PNG/GIF 角色</div>
+                  </div>
+                  <span class="ghb-value" id="ghb-pet-roster-count">1 个角色</span>
+                </div>
+
+                <div class="ghb-pet-roster" id="ghb-pet-roster" role="listbox" aria-label="已收藏的桌宠角色"></div>
+                <div class="ghb-card-desc ghb-hidden" id="ghb-pet-builtin-missing" style="margin-top:8px;">未检测到内置 WebM 动画素材，可参考 README 下载放入 assets/pet/webm/，或直接在下方导入自定义角色。</div>
+
+                <!-- 当前选中自定义角色的快捷微调条（像素锐化 + 精灵图行列兜底） -->
+                <div class="ghb-pet-custom-bar ghb-hidden" id="ghb-pet-custom-quick">
+                  <div class="ghb-card-head">
+                    <div>
+                      <div class="ghb-card-title" style="font-size:12px;">像素锐化（pixelated）</div>
+                      <div class="ghb-card-desc">像素风精灵图建议开启，边缘更清晰不模糊</div>
+                    </div>
+                    <label class="ghb-switch" title="开启或关闭当前角色的像素锐化">
+                      <input type="checkbox" id="ghb-pet-active-pixelated" />
+                      <span class="ghb-switch-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="ghb-pet-grid-row ghb-hidden" id="ghb-pet-active-grid-wrap">
+                    <span class="ghb-label" style="font-size:11.5px;">网格兜底（列 × 行）</span>
+                    <input type="number" class="ghb-num-input" id="ghb-pet-active-cols" min="1" max="24" value="8" aria-label="精灵图列数" />
+                    <span class="ghb-label">×</span>
+                    <input type="number" class="ghb-num-input" id="ghb-pet-active-rows" min="1" max="24" value="9" aria-label="精灵图行数" />
+                    <button type="button" class="ghb-btn" id="ghb-pet-active-grid-apply" style="flex:0 0 auto;padding:0 10px;height:28px;font-size:11.5px;">应用网格</button>
+                  </div>
+                </div>
+
+                <button type="button" class="ghb-btn ghb-btn-primary" id="ghb-pet-import-toggle">+ 导入新角色</button>
+
+                <!-- 折叠式导入面板 -->
+                <div class="ghb-import-panel ghb-hidden" id="ghb-pet-import-panel">
+                  <div class="ghb-segmented ghb-segmented-2" role="tablist" aria-label="导入宠物来源">
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-import-tab="codex_sprite">社区精灵图 (codexpet.top)</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-import-tab="custom_media">本地 PNG·GIF 动图</button>
+                  </div>
+
+                  <!-- Tab 1：codex_sprite 精灵图 -->
+                  <div id="ghb-pet-import-sprite-pane" style="display:flex;flex-direction:column;gap:9px;">
+                    <div class="ghb-dropzone" id="ghb-pet-sprite-dropzone" tabindex="0" role="button" aria-label="点击或拖入 spritesheet.webp 与可选 pet.json">
+                      <span style="font-size:12px;font-weight:500;color:#eef7f1;">点击或直接拖入 spritesheet.webp / .png</span>
+                      <span class="ghb-card-desc" style="margin-top:0;">兼容 codexpet.top v1 (8×9) / v2 (8×11)，可同时多选 pet.json 自动填名</span>
+                    </div>
+                    <input type="file" id="ghb-pet-sprite-files" accept="image/webp,image/png,image/*,.json,application/json" multiple class="ghb-hidden" />
+
+                    <div class="ghb-import-preview-row ghb-hidden" id="ghb-pet-sprite-preview-row">
+                      <div class="ghb-pet-thumb-box">
+                        <img id="ghb-pet-sprite-thumb" class="ghb-pet-thumb ghb-pixelated" alt="精灵图首帧预览" />
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">
+                        <span class="ghb-meta-text" id="ghb-pet-sprite-info" style="color:#eef7f1;font-weight:500;"></span>
+                        <span class="ghb-meta-text" id="ghb-pet-sprite-frames"></span>
+                      </div>
+                    </div>
+
+                    <div class="ghb-pet-grid-row">
+                      <span class="ghb-label" style="font-size:11.5px;">网格（自动识别，可手改）</span>
+                      <input type="number" class="ghb-num-input" id="ghb-pet-import-cols" min="1" max="24" value="8" aria-label="导入精灵图列数" />
+                      <span class="ghb-label">×</span>
+                      <input type="number" class="ghb-num-input" id="ghb-pet-import-rows" min="1" max="24" value="9" aria-label="导入精灵图行数" />
+                    </div>
+                  </div>
+
+                  <!-- Tab 2：本地 PNG / WebP / GIF -->
+                  <div id="ghb-pet-import-media-pane" class="ghb-hidden" style="display:flex;flex-direction:column;gap:9px;">
+                    <div class="ghb-dropzone" id="ghb-pet-media-dropzone" tabindex="0" role="button" aria-label="点击或拖入透明 PNG、WebP 或 GIF 动图">
+                      <span style="font-size:12px;font-weight:500;color:#eef7f1;">点击或拖入透明 PNG / WebP / GIF 主形象图</span>
+                      <span class="ghb-card-desc" style="margin-top:0;">单图 ≤ 3MB，原样保留 GIF 动图帧，静态图自动叠加轻呼吸与点击 Q 弹</span>
+                    </div>
+                    <input type="file" id="ghb-pet-media-main-file" accept="image/png,image/webp,image/gif,image/*" class="ghb-hidden" />
+                    <input type="file" id="ghb-pet-media-think-file" accept="image/png,image/webp,image/gif,image/*" class="ghb-hidden" />
+                    <input type="file" id="ghb-pet-media-click-file" accept="image/png,image/webp,image/gif,image/*" class="ghb-hidden" />
+
+                    <div class="ghb-import-preview-row ghb-hidden" id="ghb-pet-media-preview-row">
+                      <div class="ghb-pet-thumb-box">
+                        <img id="ghb-pet-media-thumb" class="ghb-pet-thumb" alt="自定义主图预览" />
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">
+                        <span class="ghb-meta-text" id="ghb-pet-media-info" style="color:#eef7f1;font-weight:500;"></span>
+                        <span class="ghb-meta-text" id="ghb-pet-media-extra">可选：补充思考图与点击开心图</span>
+                      </div>
+                    </div>
+
+                    <div class="ghb-optional-slots">
+                      <button type="button" class="ghb-mini-upload-btn" id="ghb-pet-media-think-btn">+ 思考中替换图(可选)</button>
+                      <button type="button" class="ghb-mini-upload-btn" id="ghb-pet-media-click-btn">+ 点击开心图(可选)</button>
+                    </div>
+                  </div>
+
+                  <!-- 公共属性：名称 + 像素锐化 + 保存按钮 -->
+                  <div class="ghb-field">
+                    <label class="ghb-label" for="ghb-pet-import-name">角色名称</label>
+                    <input type="text" class="ghb-text-input" id="ghb-pet-import-name" maxlength="24" placeholder="如：芙莉莲 / 乌萨奇 / 我的小猫" />
+                  </div>
+
+                  <div class="ghb-card-head">
+                    <span class="ghb-label">像素锐化（pixelated）</span>
+                    <label class="ghb-switch" title="像素角色建议开启，保持清晰像素点">
+                      <input type="checkbox" id="ghb-pet-import-pixelated" checked />
+                      <span class="ghb-switch-track"></span>
+                    </label>
+                  </div>
+
+                  <div class="ghb-notice ghb-hidden" id="ghb-pet-import-status"></div>
+
+                  <div class="ghb-btn-row">
+                    <button type="button" class="ghb-btn ghb-btn-primary" id="ghb-pet-import-save" disabled>保存并切换</button>
+                    <button type="button" class="ghb-btn" id="ghb-pet-import-cancel">收起</button>
+                  </div>
                 </div>
               </div>
 
@@ -1941,17 +2337,19 @@
                   </label>
                 </div>
 
-                <div class="ghb-divider"></div>
+                <div id="ghb-pet-preview-wrap">
+                  <div class="ghb-divider" style="margin-bottom:10px;"></div>
 
-                <div class="ghb-field">
-                  <div class="ghb-field-row">
-                    <label class="ghb-label" for="ghb-pet-preview-select">动作点播预览</label>
-                    <span class="ghb-value" id="ghb-pet-preview-hint">共 ${(Config.PET_ANIMATIONS || []).length} 个动作</span>
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <label class="ghb-label" for="ghb-pet-preview-select">动作点播预览</label>
+                      <span class="ghb-value" id="ghb-pet-preview-hint">共 ${(Config.PET_ANIMATIONS || []).length} 个动作</span>
+                    </div>
+                    <select class="ghb-select" id="ghb-pet-preview-select" aria-label="动作点播预览">
+                      <option value="">选择动作立即试看一遍（播完回待机）…</option>
+                      ${petAnimOptionsHtml}
+                    </select>
                   </div>
-                  <select class="ghb-select" id="ghb-pet-preview-select" aria-label="动作点播预览">
-                    <option value="">选择动作立即试看一遍（播完回待机）…</option>
-                    ${petAnimOptionsHtml}
-                  </select>
                 </div>
               </div>
             </section>
@@ -2043,6 +2441,9 @@
         sidebarPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-sidebar-preset]')),
         sidebarColor: q('#ghb-sidebar-color'),
         sidebarHex: q('#ghb-sidebar-hex'),
+        chatNavToggle: q('#ghb-chatnav-toggle'),
+        chatNavNarrowWrap: q('#ghb-chatnav-narrow-wrap'),
+        chatNavNarrowToggle: q('#ghb-chatnav-narrow-toggle'),
         inputStyleBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-input-style]')),
         inputStyleDesc: q('#ghb-input-style-desc'),
         borderColorCard: q('#ghb-border-color-card'),
@@ -2071,7 +2472,46 @@
         effectSpeedVal: q('#ghb-effect-speed-val'),
         effectAccumToggle: q('#ghb-effect-accum-toggle'),
         petToggle: q('#ghb-pet-toggle'),
+        petRosterCard: q('#ghb-pet-roster-card'),
+        petRosterCount: q('#ghb-pet-roster-count'),
+        petRoster: q('#ghb-pet-roster'),
+          petBuiltinMissing: q('#ghb-pet-builtin-missing'),
+        petCustomQuick: q('#ghb-pet-custom-quick'),
+        petActivePixelated: q('#ghb-pet-active-pixelated'),
+        petActiveGridWrap: q('#ghb-pet-active-grid-wrap'),
+        petActiveCols: q('#ghb-pet-active-cols'),
+        petActiveRows: q('#ghb-pet-active-rows'),
+        petActiveGridApply: q('#ghb-pet-active-grid-apply'),
+        petImportToggle: q('#ghb-pet-import-toggle'),
+        petImportPanel: q('#ghb-pet-import-panel'),
+        petImportTabBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-pet-import-tab]')),
+        petImportSpritePane: q('#ghb-pet-import-sprite-pane'),
+        petSpriteDropzone: q('#ghb-pet-sprite-dropzone'),
+        petSpriteFiles: q('#ghb-pet-sprite-files'),
+        petSpritePreviewRow: q('#ghb-pet-sprite-preview-row'),
+        petSpriteThumb: q('#ghb-pet-sprite-thumb'),
+        petSpriteInfo: q('#ghb-pet-sprite-info'),
+        petSpriteFrames: q('#ghb-pet-sprite-frames'),
+        petImportCols: q('#ghb-pet-import-cols'),
+        petImportRows: q('#ghb-pet-import-rows'),
+        petImportMediaPane: q('#ghb-pet-import-media-pane'),
+        petMediaDropzone: q('#ghb-pet-media-dropzone'),
+        petMediaMainFile: q('#ghb-pet-media-main-file'),
+        petMediaThinkFile: q('#ghb-pet-media-think-file'),
+        petMediaClickFile: q('#ghb-pet-media-click-file'),
+        petMediaPreviewRow: q('#ghb-pet-media-preview-row'),
+        petMediaThumb: q('#ghb-pet-media-thumb'),
+        petMediaInfo: q('#ghb-pet-media-info'),
+        petMediaExtra: q('#ghb-pet-media-extra'),
+        petMediaThinkBtn: q('#ghb-pet-media-think-btn'),
+        petMediaClickBtn: q('#ghb-pet-media-click-btn'),
+        petImportName: q('#ghb-pet-import-name'),
+        petImportPixelated: q('#ghb-pet-import-pixelated'),
+        petImportStatus: q('#ghb-pet-import-status'),
+        petImportSave: q('#ghb-pet-import-save'),
+        petImportCancel: q('#ghb-pet-import-cancel'),
         petParamsCard: q('#ghb-pet-params-card'),
+        petPreviewWrap: q('#ghb-pet-preview-wrap'),
         petSize: q('#ghb-pet-size'),
         petSizeVal: q('#ghb-pet-size-val'),
         petSizeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-pet-size]')),
@@ -2416,6 +2856,21 @@
         }
       );
 
+      // 长对话右侧导航总开关与窄屏自动隐藏开关
+      els.chatNavToggle.addEventListener('change', () => {
+        const checked = Boolean(els.chatNavToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.chatNav.enabled = checked;
+        }, true);
+      });
+
+      els.chatNavNarrowToggle.addEventListener('change', () => {
+        const checked = Boolean(els.chatNavNarrowToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.chatNav.autoHideNarrow = checked;
+        }, true);
+      });
+
       // 输入框美化：5 种边框风格切换
       els.inputStyleBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2504,6 +2959,9 @@
           draft.pet.enabled = checked;
         }, true);
       });
+
+      // 小桌宠：多源角色切换、删除与导入面板事件（阶段 4）
+      this._bindPetManagerEvents();
 
       // 小桌宠：尺寸滑块（100px ~ 280px 高度基准）
       els.petSize.addEventListener('input', () => {
@@ -3151,6 +3609,18 @@
         els.sidebarHex.classList.remove('ghb-invalid');
       }
 
+      // 长对话右侧导航开关同步
+      const navCfg = cfg.chatNav || Config.DEFAULT_CONFIG.chatNav;
+      if (els.chatNavToggle) {
+        els.chatNavToggle.checked = Boolean(navCfg.enabled);
+      }
+      if (els.chatNavNarrowToggle) {
+        els.chatNavNarrowToggle.checked = Boolean(navCfg.autoHideNarrow);
+      }
+      if (els.chatNavNarrowWrap) {
+        els.chatNavNarrowWrap.classList.toggle('ghb-field-disabled', !navCfg.enabled);
+      }
+
       // 输入框美化参数同步（阶段 2 & 2.5）
       const ib = cfg.inputBox;
       els.inputStyleBtns.forEach((btn) => {
@@ -3219,10 +3689,17 @@
         els.effectAccumToggle.checked = Boolean(fx.conversationAccumulation);
       }
 
-      // 小桌宠参数同步（原生 VP9-Alpha WebM 桌宠）
+      // 小桌宠参数同步（阶段 4 多源换宠引擎）
       const pet = cfg.pet;
       els.petToggle.checked = Boolean(pet.enabled);
+      if (els.petRosterCard) {
+        els.petRosterCard.classList.toggle('ghb-field-disabled', !pet.enabled);
+      }
       els.petParamsCard.classList.toggle('ghb-field-disabled', !pet.enabled);
+      if (els.petPreviewWrap) {
+        els.petPreviewWrap.classList.toggle('ghb-hidden', pet.activePetId !== Config.BUILTIN_PET_ID);
+      }
+      this._syncPetRosterUI();
       els.petSize.value = String(pet.sizePx);
       els.petSizeVal.textContent = `${pet.sizePx}px`;
       els.petSizeBtns.forEach((btn) => {
@@ -3294,6 +3771,16 @@
       els.inputBoxSection.classList.toggle('ghb-hidden', this._activeSection !== 'inputBox');
       els.effectsSection.classList.toggle('ghb-hidden', this._activeSection !== 'effects');
       els.petSection.classList.toggle('ghb-hidden', this._activeSection !== 'pet');
+
+      // 首次进入“小桌宠”页时按需异步加载自定义宠物栏，避免平时产生多余存储读取
+      if (this._activeSection === 'pet' && this._onNeedCustomPets) {
+        Promise.resolve(this._onNeedCustomPets()).catch(() => {});
+      }
+      if (this._activeSection === 'pet' && this._onNeedBuiltinProbe && this._builtinWebmAvailable === null) {
+        Promise.resolve(this._onNeedBuiltinProbe())
+          .then((ok) => this.setBuiltinWebmAvailable(ok))
+          .catch(() => {});
+      }
 
       if (
         this._activeSection === 'background' ||
@@ -3370,6 +3857,704 @@
 
     isOpen() {
       return this._isOpen;
+    }
+
+    /**
+     * 同步外部加载/更新后的自定义宠物列表，刷新“我的宠物栏”
+     * @param {Array<any>} pets
+     */
+    setCustomPets(pets) {
+      this._customPets = Array.isArray(pets) ? pets : [];
+      if (this._drawerMounted) {
+        this._syncPetRosterUI();
+      }
+    }
+
+    /**
+     * 接收内置 WebM 素材探测结果，缺失时在默认角色下方显示温和提示
+     * @param {boolean} available
+     */
+    setBuiltinWebmAvailable(available) {
+      this._builtinWebmAvailable = Boolean(available);
+      if (this._drawerMounted) {
+        this._syncPetRosterUI();
+      }
+    }
+
+    /**
+     * 创建导入表单空白草稿态
+     */
+    _createEmptyPetDraft() {
+      return {
+        sprite: null,
+        spriteThumb: '',
+        spriteGridLabel: '',
+        mediaMain: null,
+        mediaThink: null,
+        mediaClick: null,
+        name: '',
+        pixelated: true,
+        cols: 8,
+        rows: 9
+      };
+    }
+
+    /**
+     * 解析内置 Gemini 娘缩略图 URL
+     */
+    _getBuiltinPetThumbUrl() {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.runtime &&
+        typeof chrome.runtime.getURL === 'function'
+      ) {
+        return chrome.runtime.getURL('assets/pet/sprites/idle.png');
+      }
+      return 'assets/pet/sprites/idle.png';
+    }
+
+    /**
+     * 绑定“我的宠物栏”角色切换、删除、当前角色微调与折叠导入面板事件
+     */
+    _bindPetManagerEvents() {
+      const els = this._els;
+      const Parser = GHB.PetAssetParser;
+      if (!els.petRoster) return;
+
+      // 1. 宠物栏点击切换角色 / 悬停删除按钮（二次点击防误删）
+      els.petRoster.addEventListener('click', async (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+
+        const delBtn = target.closest('[data-ghb-pet-del]');
+        if (delBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          const delId = delBtn.getAttribute('data-ghb-pet-del');
+          if (!delId) return;
+
+          if (this._petDeleteArmedId !== delId) {
+            this._petDeleteArmedId = delId;
+            clearTimeout(this._petDeleteTimer);
+            this._petDeleteTimer = setTimeout(() => {
+              this._petDeleteArmedId = '';
+              this._syncPetRosterUI();
+            }, 3000);
+            this._syncPetRosterUI();
+            this.showStatus('再次点击 × 确认删除该角色');
+            return;
+          }
+
+          clearTimeout(this._petDeleteTimer);
+          this._petDeleteArmedId = '';
+          if (this._onDeleteCustomPet) {
+            try {
+              await this._onDeleteCustomPet(delId);
+              this.showStatus('已删除自定义角色');
+            } catch (err) {
+              this.showStatus(err && err.message ? err.message : '删除失败');
+            }
+          }
+          return;
+        }
+
+        const slot = target.closest('[data-ghb-pet-id]');
+        if (!slot) return;
+        const petId = slot.getAttribute('data-ghb-pet-id');
+        if (!petId) return;
+
+        const isBuiltin = petId === Config.BUILTIN_PET_ID;
+        const found = isBuiltin ? null : this._customPets.find((p) => p.id === petId);
+        if (!isBuiltin && !found) return;
+
+        this._commitUpdate((draft) => {
+          draft.pet.activePetId = petId;
+          draft.pet.activePetSource = isBuiltin ? 'builtin_webm' : found.source;
+        }, true);
+      });
+
+      // 2. 当前自定义角色快捷：像素锐化开关
+      if (els.petActivePixelated) {
+        els.petActivePixelated.addEventListener('change', async () => {
+          const activeId = this._config.pet.activePetId;
+          if (!activeId || activeId === Config.BUILTIN_PET_ID || !this._onUpdateCustomPet) return;
+          const pixelated = Boolean(els.petActivePixelated.checked);
+          try {
+            await this._onUpdateCustomPet(activeId, (item) => {
+              item.pixelated = pixelated;
+              return item;
+            });
+            this.showStatus(pixelated ? '已开启像素锐化' : '已关闭像素锐化');
+          } catch (err) {
+            this.showStatus(err && err.message ? err.message : '像素锐化保存失败');
+          }
+        });
+      }
+
+      // 3. 当前精灵图角色快捷：手动修改网格行列兜底
+      if (els.petActiveGridApply) {
+        els.petActiveGridApply.addEventListener('click', async () => {
+          const activeId = this._config.pet.activePetId;
+          const activePet = this._customPets.find((p) => p.id === activeId);
+          if (!activePet || activePet.source !== 'codex_sprite' || !Parser || !this._onUpdateCustomPet) {
+            return;
+          }
+          const cols = Config.clampNumber(els.petActiveCols.value, 1, 24, activePet.sprite.cols);
+          const rows = Config.clampNumber(els.petActiveRows.value, 1, 24, activePet.sprite.rows);
+          els.petActiveGridApply.disabled = true;
+          try {
+            const recomputed = await Parser.recomputeSpritesheetGrid(
+              activePet.sprite.dataUrl,
+              cols,
+              rows,
+              activePet.pixelated
+            );
+            await this._onUpdateCustomPet(activeId, (item) => {
+              item.sprite.cols = recomputed.grid.cols;
+              item.sprite.rows = recomputed.grid.rows;
+              item.sprite.version = recomputed.grid.version;
+              item.sprite.rowFrameCounts = recomputed.rowFrameCounts;
+              if (recomputed.thumbnailDataUrl) {
+                item.thumbnailDataUrl = recomputed.thumbnailDataUrl;
+              }
+              return item;
+            });
+            this.showStatus(`已更新网格为 ${cols}×${rows}`);
+          } catch (err) {
+            this.showStatus(err && err.message ? err.message : '网格更新失败');
+          } finally {
+            els.petActiveGridApply.disabled = false;
+          }
+        });
+      }
+
+      // 4. 展开 / 收起导入面板
+      const toggleImporter = (open) => {
+        this._petImporterOpen = typeof open === 'boolean' ? open : !this._petImporterOpen;
+        if (!this._petImporterOpen) {
+          this._petDraft = this._createEmptyPetDraft();
+          this._setPetImportNotice('', '');
+        }
+        this._syncPetImporterUI();
+      };
+      els.petImportToggle.addEventListener('click', () => toggleImporter());
+      els.petImportCancel.addEventListener('click', () => toggleImporter(false));
+
+      // 5. 导入来源 Tab 切换（codex_sprite / custom_media）
+      els.petImportTabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-ghb-pet-import-tab') || 'codex_sprite';
+          this._petImportTab = tab;
+          // 精灵图默认开启像素锐化，普通 PNG/GIF 默认关闭
+          this._petDraft.pixelated = tab === 'codex_sprite';
+          this._setPetImportNotice('', '');
+          this._syncPetImporterUI();
+        });
+      });
+
+      // 6. 精灵图拖拽与点击选择（支持同时选 spritesheet.webp + pet.json）
+      const bindDropzone = (zoneEl, onFiles) => {
+        zoneEl.addEventListener('click', () => {
+          if (this._petImportBusy) return;
+          if (zoneEl === els.petSpriteDropzone) {
+            els.petSpriteFiles.value = '';
+            els.petSpriteFiles.click();
+          } else {
+            els.petMediaMainFile.value = '';
+            els.petMediaMainFile.click();
+          }
+        });
+        zoneEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            zoneEl.click();
+          }
+        });
+        zoneEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          zoneEl.classList.add('ghb-dragover');
+        });
+        zoneEl.addEventListener('dragleave', () => {
+          zoneEl.classList.remove('ghb-dragover');
+        });
+        zoneEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          zoneEl.classList.remove('ghb-dragover');
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            onFiles(Array.from(e.dataTransfer.files));
+          }
+        });
+      };
+
+      bindDropzone(els.petSpriteDropzone, (files) => this._handleSpriteFilesSelected(files));
+      els.petSpriteFiles.addEventListener('change', () => {
+        const files = els.petSpriteFiles.files ? Array.from(els.petSpriteFiles.files) : [];
+        if (files.length > 0) this._handleSpriteFilesSelected(files);
+      });
+
+      // 导入表单中手动修改列数/行数时实时重算有效帧与首帧预览
+      const onImportGridEdit = async () => {
+        if (!this._petDraft.sprite || !Parser) return;
+        const cols = Config.clampNumber(els.petImportCols.value, 1, 24, 8);
+        const rows = Config.clampNumber(els.petImportRows.value, 1, 24, 9);
+        this._petDraft.cols = cols;
+        this._petDraft.rows = rows;
+        try {
+          const recomputed = await Parser.recomputeSpritesheetGrid(
+            this._petDraft.sprite.dataUrl,
+            cols,
+            rows,
+            this._petDraft.pixelated
+          );
+          this._petDraft.sprite.cols = recomputed.grid.cols;
+          this._petDraft.sprite.rows = recomputed.grid.rows;
+          this._petDraft.sprite.version = recomputed.grid.version;
+          this._petDraft.sprite.rowFrameCounts = recomputed.rowFrameCounts;
+          this._petDraft.spriteGridLabel = recomputed.grid.label;
+          if (recomputed.thumbnailDataUrl) {
+            this._petDraft.spriteThumb = recomputed.thumbnailDataUrl;
+          }
+          this._syncPetImporterUI();
+        } catch (_err) {
+          // 忽略输入过程中的临时无效值
+        }
+      };
+      els.petImportCols.addEventListener('change', onImportGridEdit);
+      els.petImportRows.addEventListener('change', onImportGridEdit);
+
+      // 7. 本地 PNG / WebP / GIF 上传（主图 + 可选思考图/点击图）
+      bindDropzone(els.petMediaDropzone, (files) => {
+        if (files[0]) this._handleMediaFileSelected('main', files[0]);
+      });
+      els.petMediaMainFile.addEventListener('change', () => {
+        const file = els.petMediaMainFile.files && els.petMediaMainFile.files[0];
+        if (file) this._handleMediaFileSelected('main', file);
+      });
+      els.petMediaThinkBtn.addEventListener('click', () => {
+        if (this._petImportBusy) return;
+        els.petMediaThinkFile.value = '';
+        els.petMediaThinkFile.click();
+      });
+      els.petMediaThinkFile.addEventListener('change', () => {
+        const file = els.petMediaThinkFile.files && els.petMediaThinkFile.files[0];
+        if (file) this._handleMediaFileSelected('think', file);
+      });
+      els.petMediaClickBtn.addEventListener('click', () => {
+        if (this._petImportBusy) return;
+        els.petMediaClickFile.value = '';
+        els.petMediaClickFile.click();
+      });
+      els.petMediaClickFile.addEventListener('change', () => {
+        const file = els.petMediaClickFile.files && els.petMediaClickFile.files[0];
+        if (file) this._handleMediaFileSelected('click', file);
+      });
+
+      // 8. 角色名称与像素锐化同步到草稿
+      els.petImportName.addEventListener('input', () => {
+        this._petDraft.name = els.petImportName.value;
+      });
+      els.petImportPixelated.addEventListener('change', () => {
+        this._petDraft.pixelated = Boolean(els.petImportPixelated.checked);
+        this._syncPetImporterUI();
+      });
+
+      // 9. 保存并立即切换至新导入角色
+      els.petImportSave.addEventListener('click', async () => {
+        await this._handleSaveImportedPet();
+      });
+    }
+
+    /**
+     * 处理选择的精灵图（及可选同时拖入的 pet.json）
+     * @param {File[]} files
+     */
+    async _handleSpriteFilesSelected(files) {
+      const Parser = GHB.PetAssetParser;
+      if (!Parser || this._petImportBusy) return;
+
+      const jsonFile = files.find((f) => /\.json$/i.test(f.name) || f.type === 'application/json');
+      const imgFile = files.find((f) => (f.type && f.type.startsWith('image/')) || /\.(webp|png|jpe?g)$/i.test(f.name));
+
+      this._petImportBusy = true;
+      this._setPetImportNotice('', '正在解析精灵图网格并检测有效帧…');
+      this._syncPetImporterUI();
+
+      try {
+        let jsonMeta = null;
+        if (jsonFile) {
+          try {
+            jsonMeta = await Parser.parsePetJsonFile(jsonFile);
+          } catch (_err) {
+            // pet.json 解析失败不影响主精灵图导入
+          }
+        }
+
+        if (imgFile) {
+          const parsed = await Parser.parseCodexSpritesheet(imgFile, {
+            cols: jsonMeta && jsonMeta.cols,
+            rows: jsonMeta && jsonMeta.rows,
+            pixelated:
+              jsonMeta && typeof jsonMeta.pixelated === 'boolean'
+                ? jsonMeta.pixelated
+                : this._petDraft.pixelated
+          });
+          this._petDraft.sprite = parsed.sprite;
+          this._petDraft.spriteThumb = parsed.thumbnailDataUrl;
+          this._petDraft.spriteGridLabel = parsed.grid.label;
+          this._petDraft.cols = parsed.grid.cols;
+          this._petDraft.rows = parsed.grid.rows;
+          if (jsonMeta && typeof jsonMeta.pixelated === 'boolean') {
+            this._petDraft.pixelated = jsonMeta.pixelated;
+          }
+          if (jsonMeta && jsonMeta.name) {
+            this._petDraft.name = jsonMeta.name;
+          } else if (!this._petDraft.name.trim()) {
+            this._petDraft.name = parsed.suggestedName;
+          }
+          this._setPetImportNotice(
+            'ok',
+            `已识别 ${parsed.grid.label} · ${Config.formatBytes(parsed.sprite.sizeBytes)}${jsonMeta && jsonMeta.name ? '（已从 pet.json 读取名称）' : ''}`
+          );
+        } else if (jsonMeta && jsonMeta.name) {
+          this._petDraft.name = jsonMeta.name;
+          this._setPetImportNotice('ok', `已从 pet.json 读取角色名：${jsonMeta.name}，请继续拖入 spritesheet.webp`);
+        } else {
+          this._setPetImportNotice('error', '请拖入 spritesheet.webp 或透明 PNG 精灵图文件');
+        }
+      } catch (err) {
+        this._setPetImportNotice('error', err && err.message ? err.message : '精灵图解析失败');
+      } finally {
+        this._petImportBusy = false;
+        this._syncPetImporterUI();
+      }
+    }
+
+    /**
+     * 处理本地 PNG / WebP / GIF 上传（保留 GIF 动图帧）
+     * @param {'main' | 'think' | 'click'} slot
+     * @param {File} file
+     */
+    async _handleMediaFileSelected(slot, file) {
+      const Parser = GHB.PetAssetParser;
+      if (!Parser || this._petImportBusy) return;
+
+      this._petImportBusy = true;
+      this._setPetImportNotice('', '正在读取图片并校验体积…');
+      this._syncPetImporterUI();
+
+      try {
+        const parsed = await Parser.parseCustomMediaFile(file, {
+          pixelated: this._petDraft.pixelated,
+          generateThumb: slot === 'main'
+        });
+
+        if (slot === 'main') {
+          this._petDraft.mediaMain = parsed;
+          if (!this._petDraft.name.trim()) {
+            this._petDraft.name = parsed.suggestedName;
+          }
+          const isGif = /gif/i.test(parsed.mimeType);
+          this._setPetImportNotice(
+            'ok',
+            `已加载${isGif ? ' GIF 动图（原帧保留）' : '透明图片'}：${parsed.width}×${parsed.height} · ${Config.formatBytes(parsed.sizeBytes)}`
+          );
+        } else if (slot === 'think') {
+          this._petDraft.mediaThink = parsed;
+          this._setPetImportNotice('ok', `已设置「思考中替换图」(${Config.formatBytes(parsed.sizeBytes)})`);
+        } else {
+          this._petDraft.mediaClick = parsed;
+          this._setPetImportNotice('ok', `已设置「点击开心替换图」(${Config.formatBytes(parsed.sizeBytes)})`);
+        }
+      } catch (err) {
+        this._setPetImportNotice('error', err && err.message ? err.message : '图片读取失败');
+      } finally {
+        this._petImportBusy = false;
+        this._syncPetImporterUI();
+      }
+    }
+
+    /**
+     * 持久化保存新导入角色到 ghb_custom_pets 并立即切换启用
+     */
+    async _handleSaveImportedPet() {
+      if (this._petImportBusy || !this._onSaveCustomPet) return;
+      const draft = this._petDraft;
+      const isSprite = this._petImportTab === 'codex_sprite';
+
+      if (isSprite && !draft.sprite) {
+        this._setPetImportNotice('error', '请先选择 spritesheet.webp / .png 文件');
+        return;
+      }
+      if (!isSprite && !draft.mediaMain) {
+        this._setPetImportNotice('error', '请先选择本地 PNG / WebP / GIF 主形象图');
+        return;
+      }
+
+      const petId = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const fallbackName = isSprite ? '精灵桌宠' : '自定义桌宠';
+      const finalName = String(draft.name || '').trim().slice(0, 24) || fallbackName;
+
+      const record = isSprite
+        ? {
+            id: petId,
+            name: finalName,
+            source: 'codex_sprite',
+            createdAt: Date.now(),
+            pixelated: Boolean(draft.pixelated),
+            thumbnailDataUrl: draft.spriteThumb || '',
+            sprite: draft.sprite
+          }
+        : {
+            id: petId,
+            name: finalName,
+            source: 'custom_media',
+            createdAt: Date.now(),
+            pixelated: Boolean(draft.pixelated),
+            thumbnailDataUrl: draft.mediaMain.thumbnailDataUrl || draft.mediaMain.dataUrl,
+            media: {
+              mainDataUrl: draft.mediaMain.dataUrl,
+              thinkingDataUrl: draft.mediaThink ? draft.mediaThink.dataUrl : '',
+              clickDataUrl: draft.mediaClick ? draft.mediaClick.dataUrl : '',
+              width: draft.mediaMain.width,
+              height: draft.mediaMain.height,
+              mimeType: draft.mediaMain.mimeType,
+              sizeBytes: draft.mediaMain.sizeBytes
+            }
+          };
+
+      this._petImportBusy = true;
+      this._setPetImportNotice('', '正在保存到本地独立宠物库…');
+      this._syncPetImporterUI();
+
+      try {
+        await this._onSaveCustomPet(record);
+        this._petImporterOpen = false;
+        this._petDraft = this._createEmptyPetDraft();
+        this._setPetImportNotice('', '');
+
+        this._commitUpdate((cfgDraft) => {
+          cfgDraft.pet.enabled = true;
+          cfgDraft.pet.activePetId = petId;
+          cfgDraft.pet.activePetSource = record.source;
+        }, true);
+        this.showStatus(`已切换至「${finalName}」`);
+      } catch (err) {
+        this._setPetImportNotice('error', err && err.message ? err.message : '保存失败（请检查存储空间）');
+      } finally {
+        this._petImportBusy = false;
+        this._syncPetImporterUI();
+      }
+    }
+
+    _setPetImportNotice(type, text) {
+      const el = this._els.petImportStatus;
+      if (!el) return;
+      if (!text) {
+        el.className = 'ghb-notice ghb-hidden';
+        el.textContent = '';
+        return;
+      }
+      const cls = type === 'error' ? 'ghb-notice-error' : type === 'ok' ? 'ghb-notice-ok' : '';
+      el.className = `ghb-notice ${cls}`.trim();
+      el.textContent = text;
+    }
+
+    /**
+     * 渲染并同步“我的宠物栏”卡片列表及当前自定义角色快捷控制
+     */
+    _syncPetRosterUI() {
+      const els = this._els;
+      if (!els.petRoster) return;
+
+      const activeId = (this._config.pet && this._config.pet.activePetId) || Config.BUILTIN_PET_ID;
+      const totalCount = 1 + this._customPets.length;
+      if (els.petRosterCount) {
+        els.petRosterCount.textContent = `共 ${totalCount} 个角色`;
+      }
+
+      const frag = document.createDocumentFragment();
+
+      // 1 号位固定：默认 Gemini 娘（builtin_webm）
+      const builtinSlot = document.createElement('div');
+      builtinSlot.className = `ghb-pet-slot${activeId === Config.BUILTIN_PET_ID ? ' ghb-active' : ''}`;
+      builtinSlot.setAttribute('role', 'option');
+      builtinSlot.setAttribute('tabindex', '0');
+      builtinSlot.setAttribute('data-ghb-pet-id', Config.BUILTIN_PET_ID);
+      builtinSlot.title = '默认内置 Gemini 娘（透明 WebM 真动画）';
+      builtinSlot.innerHTML = `
+        <div class="ghb-pet-thumb-box">
+          <img class="ghb-pet-thumb" src="${this._getBuiltinPetThumbUrl()}" alt="Gemini 娘" />
+        </div>
+        <span class="ghb-pet-slot-name">Gemini 娘</span>
+        <span class="ghb-pet-slot-tag">默认动画</span>
+      `;
+      frag.appendChild(builtinSlot);
+      const builtinThumb = builtinSlot.querySelector('.ghb-pet-thumb');
+      if (builtinThumb) {
+        // 缩略图缺失时占位兜底，避免破图图标
+        builtinThumb.addEventListener(
+          'error',
+          () => {
+            builtinThumb.style.visibility = 'hidden';
+          },
+          { once: true }
+        );
+      }
+      if (els.petBuiltinMissing) {
+        els.petBuiltinMissing.classList.toggle('ghb-hidden', this._builtinWebmAvailable !== false);
+      }
+
+      // 动态追加全部已收藏的自定义角色卡片
+      for (let i = 0; i < this._customPets.length; i += 1) {
+        const item = this._customPets[i];
+        const isSelected = activeId === item.id;
+        const isArmed = this._petDeleteArmedId === item.id;
+        const slot = document.createElement('div');
+        slot.className = `ghb-pet-slot${isSelected ? ' ghb-active' : ''}`;
+        slot.setAttribute('role', 'option');
+        slot.setAttribute('tabindex', '0');
+        slot.setAttribute('data-ghb-pet-id', item.id);
+
+        const tagText =
+          item.source === 'codex_sprite' && item.sprite
+            ? `精灵 ${item.sprite.cols}×${item.sprite.rows}`
+            : item.media && /gif/i.test(item.media.mimeType || '')
+              ? 'GIF 动图'
+              : 'PNG 贴图';
+        slot.title = `${item.name}（${tagText}）`;
+
+        const thumbBox = document.createElement('div');
+        thumbBox.className = 'ghb-pet-thumb-box';
+        const img = document.createElement('img');
+        img.className = `ghb-pet-thumb${item.pixelated ? ' ghb-pixelated' : ''}`;
+        img.src =
+          item.thumbnailDataUrl ||
+          (item.media ? item.media.mainDataUrl : '') ||
+          (item.sprite ? item.sprite.dataUrl : '');
+        img.alt = item.name;
+        thumbBox.appendChild(img);
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'ghb-pet-slot-name';
+        nameSpan.textContent = item.name;
+
+        const tagSpan = document.createElement('span');
+        tagSpan.className = 'ghb-pet-slot-tag';
+        tagSpan.textContent = tagText;
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = `ghb-pet-del-btn${isArmed ? ' ghb-del-armed' : ''}`;
+        delBtn.setAttribute('data-ghb-pet-del', item.id);
+        delBtn.setAttribute('aria-label', `删除 ${item.name}`);
+        delBtn.title = isArmed ? '再次点击确认删除' : '删除此角色';
+        delBtn.textContent = isArmed ? '✓' : '×';
+
+        slot.appendChild(thumbBox);
+        slot.appendChild(nameSpan);
+        slot.appendChild(tagSpan);
+        slot.appendChild(delBtn);
+        frag.appendChild(slot);
+      }
+
+      els.petRoster.textContent = '';
+      els.petRoster.appendChild(frag);
+
+      // 同步当前选中自定义角色的快捷微调条
+      const activeCustom = this._customPets.find((p) => p.id === activeId) || null;
+      if (els.petCustomQuick) {
+        els.petCustomQuick.classList.toggle('ghb-hidden', !activeCustom);
+      }
+      if (activeCustom) {
+        if (els.petActivePixelated) {
+          els.petActivePixelated.checked = Boolean(activeCustom.pixelated);
+        }
+        const isSprite = activeCustom.source === 'codex_sprite' && activeCustom.sprite;
+        if (els.petActiveGridWrap) {
+          els.petActiveGridWrap.classList.toggle('ghb-hidden', !isSprite);
+        }
+        if (isSprite && els.petActiveCols && els.petActiveRows) {
+          if (this._shadow.activeElement !== els.petActiveCols) {
+            els.petActiveCols.value = String(activeCustom.sprite.cols);
+          }
+          if (this._shadow.activeElement !== els.petActiveRows) {
+            els.petActiveRows.value = String(activeCustom.sprite.rows);
+          }
+        }
+      }
+
+      this._syncPetImporterUI();
+    }
+
+    /**
+     * 同步折叠式导入面板状态与预览
+     */
+    _syncPetImporterUI() {
+      const els = this._els;
+      if (!els.petImportPanel) return;
+
+      els.petImportPanel.classList.toggle('ghb-hidden', !this._petImporterOpen);
+      els.petImportToggle.textContent = this._petImporterOpen ? '收起导入面板' : '+ 导入新角色';
+      if (!this._petImporterOpen) return;
+
+      const isSprite = this._petImportTab === 'codex_sprite';
+      els.petImportTabBtns.forEach((btn) => {
+        btn.classList.toggle(
+          'ghb-active',
+          btn.getAttribute('data-ghb-pet-import-tab') === this._petImportTab
+        );
+      });
+      els.petImportSpritePane.classList.toggle('ghb-hidden', !isSprite);
+      els.petImportMediaPane.classList.toggle('ghb-hidden', isSprite);
+
+      const d = this._petDraft;
+      if (this._shadow.activeElement !== els.petImportName) {
+        els.petImportName.value = d.name || '';
+      }
+      els.petImportPixelated.checked = Boolean(d.pixelated);
+
+      // 精灵图预览同步
+      if (d.sprite) {
+        els.petSpritePreviewRow.classList.remove('ghb-hidden');
+        if (d.spriteThumb) {
+          els.petSpriteThumb.src = d.spriteThumb;
+        }
+        els.petSpriteThumb.classList.toggle('ghb-pixelated', Boolean(d.pixelated));
+        els.petSpriteInfo.textContent = `${d.sprite.width}×${d.sprite.height} · ${d.spriteGridLabel || `${d.sprite.cols}×${d.sprite.rows}`}`;
+        const activeRows = (d.sprite.rowFrameCounts || []).filter((n) => n > 0).length;
+        els.petSpriteFrames.textContent = `有效动作行 ${activeRows}/${d.sprite.rows} · 已自动跳空帧`;
+      } else {
+        els.petSpritePreviewRow.classList.add('ghb-hidden');
+      }
+      if (this._shadow.activeElement !== els.petImportCols) {
+        els.petImportCols.value = String(d.cols);
+      }
+      if (this._shadow.activeElement !== els.petImportRows) {
+        els.petImportRows.value = String(d.rows);
+      }
+
+      // 本地 PNG/GIF 预览同步
+      if (d.mediaMain) {
+        els.petMediaPreviewRow.classList.remove('ghb-hidden');
+        els.petMediaThumb.src = d.mediaMain.dataUrl;
+        els.petMediaThumb.classList.toggle('ghb-pixelated', Boolean(d.pixelated));
+        els.petMediaInfo.textContent = `${d.mediaMain.width}×${d.mediaMain.height} · ${Config.formatBytes(d.mediaMain.sizeBytes)}`;
+        const extras = [];
+        if (d.mediaThink) extras.push('思考图✓');
+        if (d.mediaClick) extras.push('开心图✓');
+        els.petMediaExtra.textContent = extras.length > 0 ? extras.join(' · ') : '静态图自动附带轻呼吸与点击 Q 弹';
+      } else {
+        els.petMediaPreviewRow.classList.add('ghb-hidden');
+      }
+
+      els.petMediaThinkBtn.classList.toggle('ghb-has-file', Boolean(d.mediaThink));
+      els.petMediaThinkBtn.textContent = d.mediaThink ? '思考替换图 ✓ (重选)' : '+ 思考中替换图(可选)';
+      els.petMediaClickBtn.classList.toggle('ghb-has-file', Boolean(d.mediaClick));
+      els.petMediaClickBtn.textContent = d.mediaClick ? '点击开心图 ✓ (重选)' : '+ 点击开心图(可选)';
+
+      const ready = isSprite ? Boolean(d.sprite) : Boolean(d.mediaMain);
+      els.petImportSave.disabled = this._petImportBusy || !ready;
+      els.petImportSave.textContent = this._petImportBusy ? '处理中…' : '保存并切换';
     }
   }
 

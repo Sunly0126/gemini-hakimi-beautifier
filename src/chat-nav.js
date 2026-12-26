@@ -1,0 +1,2521 @@
+/**
+ * Gemini Hakimi Beautifier - 右侧极简长对话导航目录模块
+ *
+ * 设计要点：
+ * 1. 全量封装在 Shadow DOM（#ghb-nav-host）内，类名统一带 ghb-nav- 前缀，零样式污染。
+ * 2. 仅在对话轮数 >= 2 且满足开关与宽屏条件时显示；平时为右侧极细低透明导轨，悬停丝滑展开磨砂目录卡片。
+ * 3. 400ms 防抖扫描 + 快照差异比对 + AI 流式输出期抑制重绘，长对话零卡顿。
+ * 4. 结合 IntersectionObserver 与节流滚动计算实时高亮当前阅读轮次，点击平滑定位并叠加 1.2s 淡光闪动提示。
+ * 5. 支持单轮对话原地自定义命名（独立持久化于 chrome.storage.local 的 ghb_nav_labels，按对话隔离并限 100 条 LRU）。
+ */
+(function initGHBChatNav(global) {
+  'use strict';
+
+  const GHB = (global.GHB = global.GHB || {});
+  const Config = GHB.Config;
+
+  const HOST_ID = 'ghb-nav-host';
+  const LABELS_STORAGE_KEY = 'ghb_nav_labels';
+  const MAX_STORED_CONVERSATIONS = 100;
+  const MAX_CUSTOM_LABEL_LEN = 60;
+
+  const NARROW_BREAKPOINT_PX = 900;
+  const MIN_TURNS_TO_SHOW = 2;
+  const SCAN_DEBOUNCE_MS = 400;
+  const HOVER_COLLAPSE_DELAY_MS = 260;
+  const SCROLL_PROTECT_MS = 420;
+  const SCROLL_THROTTLE_MS = 120;
+  const JUMP_LOCK_MS = 750;
+  const JUMP_FLASH_MS = 1200;
+  const CLEAR_CONFIRM_TTL_MS = 3000;
+  const MAX_RAIL_DOTS = 24;
+
+  /** 稳定语义的用户提问节点选择器（按优先级降序，不依赖易变混淆类名） */
+  const USER_QUERY_PRIMARY_SELECTOR = 'user-query';
+  const USER_QUERY_FALLBACK_SELECTOR =
+    '[data-message-author-role="user"], .user-query-container';
+
+  /** 第 1 层：精准正文容器集合（全部命中并合并，绝不因首个空节点提前中断） */
+  const QUERY_TEXT_PRECISE_SELECTOR =
+    '.query-text, .query-text-line, [data-test-id="query-text"], .user-query-text, .query-text-content';
+
+  /** 第 2 层：用户提问主体内容容器集合 */
+  const QUERY_CONTENT_SCOPE_SELECTOR =
+    'user-query-content, .user-query-bubble-with-background, .query-content';
+
+  /** 聊天历史滚动容器候选选择器 */
+  const SCROLLER_SELECTORS = Object.freeze([
+    'infinite-scroller',
+    '.chat-history-scroll-container',
+    'chat-window-content',
+    'main'
+  ]);
+
+  /** 提取文本时应跳过的非正文/交互控件/附件文件名节点 */
+  const IGNORED_TEXT_SELECTOR = [
+    'script',
+    'style',
+    'noscript',
+    'svg',
+    'mat-icon',
+    '.mat-icon',
+    'button',
+    '[role="button"]',
+    'mat-tooltip-component',
+    '.cdk-visually-hidden',
+    '.sr-only',
+    '.visually-hidden',
+    'uploader-file-preview',
+    'user-query-file-preview',
+    '.file-preview',
+    '.file-name',
+    '.attachment-name'
+  ].join(', ');
+
+  /** 需要剥离的独立原生按钮/无障碍噪音词（整段匹配） */
+  const NOISE_EXACT_RE =
+    /^(you said|你说|您说|edit|edit prompt|copy|copy prompt|编辑|修改|复制|展开|收起|show more|show less|more|less|download|下载|preview|预览)$/i;
+
+  /** 需要从正文开头剥离的无障碍前缀（如 "You said: ..." / "你说 ..."） */
+  const NOISE_PREFIX_RE = /^(?:you said|你说|您说)\s*[:：]?\s*/i;
+
+  /** 纯图片/常见附件文件名特征（避免把截图文件名误当正文） */
+  const FILENAME_ONLY_RE =
+    /^[\w\u4e00-\u9fa5.\-()\s]{1,100}\.(?:png|jpe?g|webp|gif|bmp|svg|heic|heif|avif|ico|tiff?)$/i;
+
+  /** 图标 SVG（回到顶部 / 回到底部 / 目录 / 编辑 / 清空命名） */
+  const ICON_TOP_SVG =
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 3.25H12.5M8 13V5.5M8 5.5L4.75 8.75M8 5.5L11.25 8.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  const ICON_BOTTOM_SVG =
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 12.75H12.5M8 3V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  const ICON_LIST_SVG =
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.25H13M3 8H10.5M3 11.75H8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+
+  const ICON_EDIT_SVG =
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11.4 2.6a1.45 1.45 0 0 1 2.05 2.05L6.1 12l-2.9.85.85-2.9 7.35-7.35Z" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  const ICON_CLEAR_LABELS_SVG =
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.25 4.5h9.5M6.25 4.5V3.4c0-.5.4-.9.9-.9h1.7c.5 0 .9.4.9.9v1.1m-5.1 0 .5 8c.04.55.5.98 1.05.98h3.6c.55 0 1.01-.43 1.05-.98l.5-8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  /**
+   * 构建 Shadow DOM 内部隔离样式（自动适配浅色/深色护眼主题）
+   */
+  function buildNavStyles() {
+    return `
+      :host {
+        all: initial;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        display: block;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      /* 浅色主题变量（默认） */
+      .ghb-nav-root {
+        --ghb-nav-rail-bg: rgba(74, 88, 96, 0.08);
+        --ghb-nav-rail-border: rgba(74, 88, 96, 0.14);
+        --ghb-nav-dot: rgba(66, 82, 92, 0.56);
+        --ghb-nav-dot-active: #5a8f74;
+        --ghb-nav-dot-glow: rgba(90, 143, 116, 0.42);
+        --ghb-nav-bookmark: #c6914b;
+        --ghb-nav-bookmark-soft: rgba(198, 145, 75, 0.22);
+
+        --ghb-nav-card-bg: rgba(250, 248, 244, 0.86);
+        --ghb-nav-card-border: rgba(34, 48, 56, 0.12);
+        --ghb-nav-card-shadow:
+          0 14px 36px rgba(18, 28, 36, 0.14),
+          0 2px 10px rgba(18, 28, 36, 0.06),
+          inset 0 1px 0 rgba(255, 255, 255, 0.72);
+        --ghb-nav-text: #222930;
+        --ghb-nav-text-muted: rgba(34, 41, 48, 0.56);
+        --ghb-nav-divider: rgba(34, 48, 56, 0.085);
+        --ghb-nav-hover-bg: rgba(90, 143, 116, 0.1);
+        --ghb-nav-active-bg: rgba(90, 143, 116, 0.17);
+        --ghb-nav-accent: #477d62;
+        --ghb-nav-num-bg: rgba(34, 48, 56, 0.065);
+        --ghb-nav-num-active-bg: rgba(71, 125, 98, 0.18);
+        --ghb-nav-btn-bg: rgba(34, 48, 56, 0.06);
+        --ghb-nav-btn-hover: rgba(71, 125, 98, 0.16);
+        --ghb-nav-danger-bg: rgba(196, 86, 86, 0.14);
+        --ghb-nav-danger-text: #b84242;
+        --ghb-nav-input-bg: rgba(255, 255, 255, 0.9);
+        --ghb-nav-input-border: rgba(71, 125, 98, 0.52);
+        --ghb-nav-scroll-thumb: rgba(34, 48, 56, 0.2);
+
+        position: fixed;
+        right: 8px;
+        top: 48%;
+        transform: translateY(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-select: none;
+        contain: layout style;
+      }
+
+      /* 深色主题变量 */
+      .ghb-nav-root[data-theme="dark"] {
+        --ghb-nav-rail-bg: rgba(235, 244, 248, 0.07);
+        --ghb-nav-rail-border: rgba(235, 244, 248, 0.12);
+        --ghb-nav-dot: rgba(220, 232, 238, 0.52);
+        --ghb-nav-dot-active: #8cc9aa;
+        --ghb-nav-dot-glow: rgba(140, 201, 170, 0.45);
+        --ghb-nav-bookmark: #dfb06c;
+        --ghb-nav-bookmark-soft: rgba(223, 176, 108, 0.26);
+
+        --ghb-nav-card-bg: rgba(24, 28, 35, 0.86);
+        --ghb-nav-card-border: rgba(255, 255, 255, 0.14);
+        --ghb-nav-card-shadow:
+          0 16px 42px rgba(0, 0, 0, 0.42),
+          0 2px 10px rgba(0, 0, 0, 0.24),
+          inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        --ghb-nav-text: #edf2f5;
+        --ghb-nav-text-muted: rgba(226, 236, 240, 0.58);
+        --ghb-nav-divider: rgba(255, 255, 255, 0.09);
+        --ghb-nav-hover-bg: rgba(140, 201, 170, 0.12);
+        --ghb-nav-active-bg: rgba(140, 201, 170, 0.2);
+        --ghb-nav-accent: #9bd6b8;
+        --ghb-nav-num-bg: rgba(255, 255, 255, 0.08);
+        --ghb-nav-num-active-bg: rgba(140, 201, 170, 0.24);
+        --ghb-nav-btn-bg: rgba(255, 255, 255, 0.07);
+        --ghb-nav-btn-hover: rgba(140, 201, 170, 0.2);
+        --ghb-nav-danger-bg: rgba(228, 114, 114, 0.2);
+        --ghb-nav-danger-text: #f3a6a6;
+        --ghb-nav-input-bg: rgba(16, 20, 26, 0.88);
+        --ghb-nav-input-border: rgba(155, 214, 184, 0.56);
+        --ghb-nav-scroll-thumb: rgba(255, 255, 255, 0.22);
+      }
+
+      .ghb-nav-root.ghb-nav-hidden {
+        display: none;
+      }
+
+      /* 收起态：右侧极细轻盈导轨（默认透明度 0.35，绝不遮挡正文或滚动条） */
+      .ghb-nav-rail {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 5px;
+        padding: 10px 4px 10px 8px;
+        min-height: 46px;
+        max-height: 46vh;
+        border-radius: 999px;
+        background: transparent;
+        pointer-events: auto;
+        cursor: pointer;
+        opacity: 0.35;
+        transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+      }
+
+      .ghb-nav-rail:hover,
+      .ghb-nav-root.ghb-nav-expanded .ghb-nav-rail {
+        opacity: 0.92;
+      }
+
+      .ghb-nav-root.ghb-nav-expanded .ghb-nav-rail {
+        opacity: 0;
+        pointer-events: none;
+        transform: translate3d(4px, 0, 0);
+      }
+
+      .ghb-nav-dot {
+        display: block;
+        width: 6px;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--ghb-nav-dot);
+        transition: width 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-dot.ghb-nav-dot-labeled {
+        width: 9px;
+        background: var(--ghb-nav-bookmark);
+      }
+
+      .ghb-nav-dot.ghb-nav-active {
+        width: 14px;
+        height: 3.5px;
+        background: var(--ghb-nav-dot-active);
+        box-shadow: 0 0 8px var(--ghb-nav-dot-glow);
+      }
+
+      /* 展开态：磨砂玻璃悬浮目录卡片（宽 236px，最大高度 58vh） */
+      .ghb-nav-card {
+        position: absolute;
+        right: 0;
+        top: 50%;
+        width: 236px;
+        max-height: 58vh;
+        border-radius: 15px;
+        border: 1px solid var(--ghb-nav-card-border);
+        background: var(--ghb-nav-card-bg);
+        backdrop-filter: blur(18px) saturate(145%);
+        -webkit-backdrop-filter: blur(18px) saturate(145%);
+        box-shadow: var(--ghb-nav-card-shadow);
+        color: var(--ghb-nav-text);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        pointer-events: none;
+        visibility: hidden;
+        opacity: 0;
+        transform: translate3d(10px, -50%, 0) scale(0.96);
+        transform-origin: right center;
+        transition:
+          opacity 0.18s ease,
+          transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+          visibility 0s linear 0.2s;
+        z-index: 3;
+      }
+
+      .ghb-nav-root.ghb-nav-expanded .ghb-nav-card {
+        pointer-events: auto;
+        visibility: visible;
+        opacity: 1;
+        transform: translate3d(0, -50%, 0) scale(1);
+        transition:
+          opacity 0.18s ease,
+          transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+          visibility 0s linear 0s;
+      }
+
+      /* 顶部轻量标题 */
+      .ghb-nav-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 9px 10px 8px 11px;
+        border-bottom: 1px solid var(--ghb-nav-divider);
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ghb-nav-text);
+        letter-spacing: 0.2px;
+      }
+
+      .ghb-nav-title svg {
+        width: 13px;
+        height: 13px;
+        color: var(--ghb-nav-accent);
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-header-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-pos {
+        font-size: 10.5px;
+        font-variant-numeric: tabular-nums;
+        color: var(--ghb-nav-text-muted);
+      }
+
+      .ghb-nav-clear-btn {
+        height: 20px;
+        min-width: 20px;
+        padding: 0 4px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ghb-nav-text-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 10px;
+        line-height: 1;
+        transition: background-color 0.14s ease, color 0.14s ease;
+        outline: none;
+      }
+
+      .ghb-nav-clear-btn:hover,
+      .ghb-nav-clear-btn:focus-visible {
+        background: var(--ghb-nav-btn-bg);
+        color: var(--ghb-nav-text);
+      }
+
+      .ghb-nav-clear-btn.ghb-nav-clear-armed {
+        background: var(--ghb-nav-danger-bg);
+        color: var(--ghb-nav-danger-text);
+        padding: 0 6px;
+        font-weight: 500;
+      }
+
+      .ghb-nav-clear-btn svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+      }
+
+      .ghb-nav-clear-btn.ghb-nav-hidden-el {
+        display: none;
+      }
+
+      /* 提问列表滚动容器 */
+      .ghb-nav-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .ghb-nav-list::-webkit-scrollbar {
+        width: 4px;
+      }
+
+      .ghb-nav-list::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .ghb-nav-list::-webkit-scrollbar-thumb {
+        background: var(--ghb-nav-scroll-thumb);
+        border-radius: 999px;
+      }
+
+      /* 单条提问行容器（避免 button 嵌套 button，兼容原地编辑输入框） */
+      .ghb-nav-row {
+        position: relative;
+        width: 100%;
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        transition: background-color 0.14s ease;
+      }
+
+      .ghb-nav-row::before {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 7px;
+        bottom: 7px;
+        width: 2.5px;
+        border-radius: 999px;
+        background: transparent;
+        transition: background-color 0.16s ease;
+        pointer-events: none;
+      }
+
+      .ghb-nav-row:hover {
+        background: var(--ghb-nav-hover-bg);
+      }
+
+      .ghb-nav-row.ghb-nav-active {
+        background: var(--ghb-nav-active-bg);
+      }
+
+      .ghb-nav-row.ghb-nav-active::before {
+        background: var(--ghb-nav-accent);
+      }
+
+      .ghb-nav-row.ghb-nav-editing {
+        background: var(--ghb-nav-active-bg);
+        padding: 4px 6px 4px 9px;
+        gap: 6px;
+      }
+
+      /* 条目主点击区 */
+      .ghb-nav-item {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        color: var(--ghb-nav-text);
+        padding: 6px 26px 6px 9px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        text-align: left;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.35;
+        outline: none;
+      }
+
+      .ghb-nav-num {
+        position: relative;
+        flex-shrink: 0;
+        min-width: 22px;
+        height: 18px;
+        padding: 0 4px;
+        border-radius: 5px;
+        background: var(--ghb-nav-num-bg);
+        color: var(--ghb-nav-text-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+
+      .ghb-nav-row.ghb-nav-active .ghb-nav-num {
+        background: var(--ghb-nav-num-active-bg);
+        color: var(--ghb-nav-accent);
+      }
+
+      /* 已自定义命名的极淡护眼小圆点书签微标 */
+      .ghb-nav-mark {
+        display: none;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--ghb-nav-bookmark);
+        box-shadow: 0 0 0 2px var(--ghb-nav-bookmark-soft);
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-row.ghb-nav-custom .ghb-nav-mark {
+        display: inline-block;
+      }
+
+      .ghb-nav-text {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 450;
+      }
+
+      .ghb-nav-row.ghb-nav-active .ghb-nav-text,
+      .ghb-nav-row.ghb-nav-custom .ghb-nav-text {
+        font-weight: 600;
+      }
+
+      /* 悬停轻柔浮现的极简编辑按钮 */
+      .ghb-nav-edit-btn {
+        position: absolute;
+        right: 4px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 20px;
+        height: 20px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ghb-nav-text-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+        outline: none;
+      }
+
+      .ghb-nav-row:hover .ghb-nav-edit-btn,
+      .ghb-nav-row:focus-within .ghb-nav-edit-btn {
+        opacity: 0.78;
+        pointer-events: auto;
+      }
+
+      .ghb-nav-edit-btn:hover,
+      .ghb-nav-edit-btn:focus-visible {
+        opacity: 1 !important;
+        background: var(--ghb-nav-btn-hover);
+        color: var(--ghb-nav-accent);
+      }
+
+      .ghb-nav-edit-btn svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+      }
+
+      /* 原地紧凑单行输入框 */
+      .ghb-nav-edit-input {
+        flex: 1;
+        min-width: 0;
+        height: 23px;
+        border-radius: 6px;
+        border: 1px solid var(--ghb-nav-input-border);
+        background: var(--ghb-nav-input-bg);
+        color: var(--ghb-nav-text);
+        font-family: inherit;
+        font-size: 11.5px;
+        padding: 0 7px;
+        outline: none;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+
+      .ghb-nav-edit-input::placeholder {
+        color: var(--ghb-nav-text-muted);
+      }
+
+      /* 极简底部快捷栏 */
+      .ghb-nav-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 7px 9px;
+        border-top: 1px solid var(--ghb-nav-divider);
+        flex-shrink: 0;
+      }
+
+      .ghb-nav-count {
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--ghb-nav-text-muted);
+        padding-left: 2px;
+      }
+
+      .ghb-nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .ghb-nav-action-btn {
+        width: 26px;
+        height: 24px;
+        border-radius: 7px;
+        border: none;
+        background: var(--ghb-nav-btn-bg);
+        color: var(--ghb-nav-text);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+        outline: none;
+      }
+
+      .ghb-nav-action-btn:hover,
+      .ghb-nav-action-btn:focus-visible {
+        background: var(--ghb-nav-btn-hover);
+        color: var(--ghb-nav-accent);
+      }
+
+      .ghb-nav-action-btn:active {
+        transform: scale(0.94);
+      }
+
+      .ghb-nav-action-btn svg {
+        width: 14px;
+        height: 14px;
+        display: block;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .ghb-nav-rail,
+        .ghb-nav-dot,
+        .ghb-nav-card,
+        .ghb-nav-row,
+        .ghb-nav-edit-btn,
+        .ghb-nav-action-btn {
+          transition: none !important;
+        }
+      }
+    `;
+  }
+
+  /**
+   * 格式化序号（01、02 ... 99、100）
+   * @param {number} idx 0-based index
+   * @returns {string}
+   */
+  function formatOrder(idx) {
+    return String(idx + 1).padStart(2, '0');
+  }
+
+  /**
+   * 从当前 location.pathname 提取稳定的 Gemini 对话 ID
+   * 支持 /app/<id>、/u/0/app/<id>、/gem/<gemId>/<id>、/share/<id>；新建未落库对话返回 null
+   * @param {string} [pathname]
+   * @returns {string | null}
+   */
+  function extractConversationId(pathname) {
+    const path = String(pathname || (global.location ? global.location.pathname : '') || '');
+    const appMatch = path.match(/\/app\/([a-zA-Z0-9_-]{4,})/);
+    if (appMatch) return appMatch[1];
+
+    const gemMatch = path.match(/\/gem\/[^/]+\/([a-zA-Z0-9_-]{4,})/);
+    if (gemMatch) return `gem_${gemMatch[1]}`;
+
+    const shareMatch = path.match(/\/share\/([a-zA-Z0-9_-]{4,})/);
+    if (shareMatch) return `share_${shareMatch[1]}`;
+
+    return null;
+  }
+
+  /**
+   * 读取独立的自定义命名存储（chrome.storage.local -> ghb_nav_labels）
+   * @returns {Promise<Record<string, { updatedAt: number, labels: Record<string, string> }>>}
+   */
+  function loadAllLabelsStore() {
+    return new Promise((resolve) => {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+        resolve({});
+        return;
+      }
+      try {
+        chrome.storage.local.get([LABELS_STORAGE_KEY], (result) => {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve({});
+            return;
+          }
+          const raw = result && result[LABELS_STORAGE_KEY];
+          resolve(raw && typeof raw === 'object' ? raw : {});
+        });
+      } catch (_err) {
+        resolve({});
+      }
+    });
+  }
+
+  /**
+   * 持久化自定义命名存储，并按 updatedAt 限制最多保留最近 100 个对话
+   * @param {Record<string, { updatedAt: number, labels: Record<string, string> }>} rawStore
+   * @returns {Promise<void>}
+   */
+  function saveAllLabelsStore(rawStore) {
+    return new Promise((resolve) => {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+        resolve();
+        return;
+      }
+
+      // 清洗空记录并按 updatedAt 降序做 LRU 容量截断（最多 100 条）
+      const entries = [];
+      for (const [convId, record] of Object.entries(rawStore || {})) {
+        if (!convId || !record || typeof record !== 'object' || !record.labels) continue;
+        const cleanLabels = {};
+        let hasAny = false;
+        for (const [k, v] of Object.entries(record.labels)) {
+          const text = typeof v === 'string' ? v.trim().slice(0, MAX_CUSTOM_LABEL_LEN) : '';
+          if (text) {
+            cleanLabels[String(k)] = text;
+            hasAny = true;
+          }
+        }
+        if (hasAny) {
+          entries.push([
+            convId,
+            {
+              updatedAt: Number.isFinite(Number(record.updatedAt)) ? Number(record.updatedAt) : Date.now(),
+              labels: cleanLabels
+            }
+          ]);
+        }
+      }
+
+      entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+      const trimmed = {};
+      const limit = Math.min(entries.length, MAX_STORED_CONVERSATIONS);
+      for (let i = 0; i < limit; i += 1) {
+        trimmed[entries[i][0]] = entries[i][1];
+      }
+
+      try {
+        chrome.storage.local.set({ [LABELS_STORAGE_KEY]: trimmed }, () => {
+          const lastErr = chrome.runtime && chrome.runtime.lastError;
+          if (lastErr) {
+            const msg = String(lastErr.message || '');
+            resolve({ ok: false, quota: /QUOTA|quota/i.test(msg) });
+            return;
+          }
+          resolve({ ok: true });
+        });
+      } catch (_err) {
+        resolve({ ok: false, quota: false });
+      }
+    });
+  }
+
+  /**
+   * 清洗单个文本片段：移除零宽字符、合并空白、过滤原生按钮/无障碍噪音与纯图片文件名
+   * @param {string} raw
+   * @returns {string}
+   */
+  function cleanTextChunk(raw) {
+    if (!raw) return '';
+    const collapsed = String(raw)
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!collapsed) return '';
+    if (NOISE_EXACT_RE.test(collapsed)) return '';
+    if (FILENAME_ONLY_RE.test(collapsed)) return '';
+    return collapsed;
+  }
+
+  /**
+   * 检查文本节点是否落在当前扫描边界内的噪音元素里（绝不越界匹配外层祖先，且不误杀包裹正文的可折叠容器）
+   * @param {Element | null} parent
+   * @param {Element} boundary
+   * @returns {boolean}
+   */
+  function isIgnoredWithinBoundary(parent, boundary) {
+    let cur = parent;
+    while (cur) {
+      if (cur.matches && cur.matches(IGNORED_TEXT_SELECTOR)) {
+        // 若是包裹提问正文的 [role="button"] 可折叠容器，不误杀其内部正文
+        if (
+          cur.getAttribute('role') === 'button' &&
+          cur.tagName !== 'BUTTON' &&
+          cur.querySelector('.query-text, .query-text-line, p')
+        ) {
+          // 放行
+        } else {
+          return true;
+        }
+      }
+      if (cur === boundary) break;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  /**
+   * 使用 TreeWalker 从一组容器节点提取干净正文，过滤按钮、图标与附件文件名
+   * @param {Element[]} containers
+   * @returns {string}
+   */
+  function collectTextFromContainers(containers) {
+    const parts = [];
+    let totalLen = 0;
+
+    for (let i = 0; i < containers.length && totalLen < 280; i += 1) {
+      const scope = containers[i];
+      if (!scope) continue;
+
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (isIgnoredWithinBoundary(node.parentElement, scope)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      let current = walker.nextNode();
+      while (current && totalLen < 280) {
+        const chunk = cleanTextChunk(current.nodeValue);
+        if (chunk) {
+          parts.push(chunk);
+          totalLen += chunk.length;
+        }
+        current = walker.nextNode();
+      }
+    }
+
+    return parts
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .replace(NOISE_PREFIX_RE, '')
+      .trim();
+  }
+
+  /**
+   * 强力兜底文本提取：克隆节点移除交互与附件节点后按行清洗（防止特殊 DOM 结构漏抓）
+   * @param {Element} rootEl
+   * @returns {string}
+   */
+  function extractFallbackText(rootEl) {
+    // 方案 A：克隆剔除噪音节点后取 textContent
+    try {
+      const clone = rootEl.cloneNode(true);
+      if (clone instanceof Element) {
+        const noiseNodes = clone.querySelectorAll(IGNORED_TEXT_SELECTOR);
+        for (let i = 0; i < noiseNodes.length; i += 1) {
+          noiseNodes[i].remove();
+        }
+        const lines = String(clone.textContent || '')
+          .split(/\r?\n+/)
+          .map(cleanTextChunk)
+          .filter(Boolean);
+        const joined = lines.join(' ').replace(NOISE_PREFIX_RE, '').trim();
+        if (joined) return joined;
+      }
+    } catch (_err) {
+      // 忽略克隆异常，走 innerText 兜底
+    }
+
+    // 方案 B：直接读取 innerText 按行过滤噪音词
+    try {
+      const rawInner = rootEl instanceof HTMLElement ? rootEl.innerText : rootEl.textContent;
+      const lines = String(rawInner || '')
+        .split(/\r?\n+/)
+        .map(cleanTextChunk)
+        .filter(Boolean);
+      return lines.join(' ').replace(NOISE_PREFIX_RE, '').trim();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  /**
+   * 过滤掉被其他候选节点包含的子节点，防止重复累加同一段正文
+   * @param {Element[]} nodes
+   * @returns {Element[]}
+   */
+  function dedupeNestedElements(nodes) {
+    const result = [];
+    for (let i = 0; i < nodes.length; i += 1) {
+      const el = nodes[i];
+      if (!result.some((parent) => parent.contains(el))) {
+        result.push(el);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 判断用户提问节点是否包含用户上传的真实图片（排除头像、按钮内图标等小图）
+   * @param {Element} rootEl
+   * @returns {boolean}
+   */
+  function hasRealUploadedImage(rootEl) {
+    const mediaNodes = rootEl.querySelectorAll(
+      'img, picture, canvas, [data-test-id*="image" i], .image-preview'
+    );
+    for (let i = 0; i < mediaNodes.length; i += 1) {
+      const el = mediaNodes[i];
+      // 跳过按钮内小图标与用户头像
+      if (el.closest('button, mat-icon, .mat-icon, .avatar, [class*="avatar" i]')) {
+        continue;
+      }
+      const cls = typeof el.className === 'string' ? el.className : '';
+      const alt = el.getAttribute('alt') || '';
+      if (/avatar|profile/i.test(cls) || /avatar|profile|头像/i.test(alt)) {
+        continue;
+      }
+      if (el.tagName === 'IMG') {
+        const w = el.naturalWidth || el.clientWidth || el.getBoundingClientRect().width;
+        const h = el.naturalHeight || el.clientHeight || el.getBoundingClientRect().height;
+        // 极小图标（<= 28px）不视为上传图片
+        if (w > 0 && h > 0 && w <= 28 && h <= 28) {
+          continue;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 从用户提问节点提取高质量摘要（三层提取 + 图文混排优先展示 "[图] 提问正文..."）
+   * @param {Element} el
+   * @returns {string}
+   */
+  function extractQuerySummary(el) {
+    if (!el) return '[未命名提问]';
+
+    let clean = '';
+
+    // 第 1 层：扫描所有精准正文容器（全部合并，不因首个空元素提前中断）
+    const preciseNodes = dedupeNestedElements(
+      Array.from(el.querySelectorAll(QUERY_TEXT_PRECISE_SELECTOR))
+    );
+    if (preciseNodes.length > 0) {
+      clean = collectTextFromContainers(preciseNodes);
+    }
+
+    // 第 2 层：扫描提问主体内容容器集合
+    if (!clean) {
+      const contentNodes = dedupeNestedElements(
+        Array.from(el.querySelectorAll(QUERY_CONTENT_SCOPE_SELECTOR))
+      );
+      if (contentNodes.length > 0) {
+        clean = collectTextFromContainers(contentNodes);
+      }
+    }
+
+    // 第 3 层：整棵 user-query 节点 TreeWalker + 克隆/innerText 兜底
+    if (!clean) {
+      clean = collectTextFromContainers([el]) || extractFallbackText(el);
+    }
+
+    const hasImage = hasRealUploadedImage(el);
+
+    if (clean) {
+      const truncated = clean.length > 160 ? `${clean.slice(0, 160)}…` : clean;
+      return hasImage ? `[图] ${truncated}` : truncated;
+    }
+
+    if (hasImage) {
+      return '[图片消息]';
+    }
+
+    const hasAttachment = Boolean(
+      el.querySelector(
+        'uploader-file-preview, user-query-file-preview, .file-preview, [data-test-id*="file" i], video, audio'
+      )
+    );
+    if (hasAttachment) {
+      return '[附件消息]';
+    }
+
+    return '[未命名提问]';
+  }
+
+  /**
+   * 定位适合添加 1.2s 淡光边框闪动提示的目标气泡/卡片元素
+   * @param {Element} queryEl
+   * @returns {HTMLElement}
+   */
+  function resolveHighlightTarget(queryEl) {
+    const preferred =
+      queryEl.querySelector('.user-query-bubble-with-background') ||
+      queryEl.querySelector('user-query-content') ||
+      queryEl.querySelector('.query-content');
+    if (preferred instanceof HTMLElement) {
+      return preferred;
+    }
+    return /** @type {HTMLElement} */ (queryEl);
+  }
+
+  /**
+   * 判断元素是否为有效的可纵向滚动容器
+   * @param {Element | null} el
+   */
+  function isVerticallyScrollable(el) {
+    if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+    try {
+      const style = global.getComputedStyle(el);
+      const overflowY = style.overflowY;
+      if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay') {
+        return false;
+      }
+      return el.scrollHeight > el.clientHeight + 20;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  class ChatNav {
+    constructor() {
+      this._config = Config.deepClone(Config.DEFAULT_CONFIG);
+      this._interactionState = 'idle';
+      this._initialized = false;
+
+      this._host = null;
+      this._shadow = null;
+      this._els = {};
+
+      /** @type {Array<{ element: HTMLElement, targetEl: HTMLElement, summary: string }>} */
+      this._items = [];
+      this._activeIndex = -1;
+      this._railMap = [];
+      this._expanded = false;
+      this._isHovering = false;
+      this._lastInternalScrollAt = 0;
+      this._jumpLockUntil = 0;
+      this._lastHref = '';
+
+      // 自定义命名状态（按 conversationId 独立持久化；新建未落库对话走内存草稿并在生成 ID 后同步挂载）
+      this._conversationId = extractConversationId();
+      /** @type {Record<string, { updatedAt: number, labels: Record<string, string> }>} */
+      this._labelsStore = {};
+      /** @type {Record<string, string>} */
+      this._draftLabels = {};
+      this._editingIndex = -1;
+      this._editCommitGuard = false;
+      this._pendingRescanAfterEdit = false;
+      this._clearArmed = false;
+      this._clearConfirmTimer = null;
+      this._pendingLabelSaves = 0;
+
+      this._mutationObserver = null;
+      this._themeObserver = null;
+      this._intersectionObserver = null;
+      this._observedScrollEl = null;
+
+      this._scanDebounceTimer = null;
+      this._collapseTimer = null;
+      this._scrollThrottleTimer = null;
+      this._lastScrollCalcAt = 0;
+      this._flashCleanupMap = new WeakMap();
+
+      this._boundOnResize = () => this._handleResize();
+      this._boundOnPopState = () => this._handleRouteCheck(true);
+      this._boundOnNavigate = () => this._handleNavigate();
+      this._boundOnVisibility = () => this._handleVisibilityChange();
+      this._navigationTarget = null;
+      this._boundOnContainerScroll = () => this._onScrollThrottled();
+      this._boundOnStorageChanged = (changes, areaName) => this._handleStorageChanged(changes, areaName);
+    }
+
+    /**
+     * 初始化导航模块（安全等待 DOM 就绪后挂载 Shadow DOM、读取自定义命名表与轻量观察器）
+     */
+    init() {
+      if (this._initialized) return;
+      this._initialized = true;
+      this._lastHref = global.location ? global.location.href : '';
+      this._conversationId = extractConversationId();
+
+      // 异步读取独立的自定义命名存储，绝不阻塞主页面渲染
+      loadAllLabelsStore().then((store) => {
+        this._labelsStore = store;
+        if (this._items.length >= MIN_TURNS_TO_SHOW && this._editingIndex < 0) {
+          this._renderListAndRail();
+          this._applyActiveIndex(Math.max(0, this._activeIndex), true);
+        }
+      });
+
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.addListener(this._boundOnStorageChanged);
+      }
+
+      const boot = () => {
+        this._ensureMounted();
+        this._syncTheme();
+        this._startThemeWatcher();
+        this._startDomObserver();
+        this._scanNow(true);
+      };
+
+      if (document.body) {
+        boot();
+      } else {
+        document.addEventListener('DOMContentLoaded', boot, { once: true });
+      }
+
+      global.addEventListener('resize', this._boundOnResize, { passive: true });
+      global.addEventListener('popstate', this._boundOnPopState, { passive: true });
+
+      // Chrome 原生 Navigation API（能力检测，不支持时仅依赖 popstate + DOM 变更检测）
+      const nav = global.navigation;
+      if (nav && typeof nav.addEventListener === 'function') {
+        this._navigationTarget = nav;
+        nav.addEventListener('navigatesuccess', this._boundOnNavigate);
+      }
+      document.addEventListener('visibilitychange', this._boundOnVisibility);
+    }
+
+    /**
+     * SPA 路由切换完成：切换到另一对话或新建对话时立即清空旧目录缓存与高亮，再同步新 conversationId
+     */
+    _handleNavigate() {
+      if (!this._initialized) return;
+      const href = global.location ? global.location.href : '';
+      if (href === this._lastHref) return;
+
+      const prevId = this._conversationId;
+      const idChanged = this._syncConversationIdentity();
+      // null -> 正式 ID 属于同一次新建对话的 URL 落地，不清空目录
+      if (idChanged && prevId) {
+        this._items = [];
+        this._activeIndex = -1;
+        this._disconnectTracking();
+        this._setExpanded(false, true);
+        if (this._els && this._els.list) {
+          this._els.list.textContent = '';
+        }
+        this._updateVisibility();
+      }
+      this._handleRouteCheck(true);
+    }
+
+    /**
+     * 标签页隐藏时断开 MutationObserver / IntersectionObserver 并清理定时器；恢复可见时重建并补扫一次
+     */
+    _handleVisibilityChange() {
+      if (!this._initialized) return;
+      if (document.hidden) {
+        clearTimeout(this._scanDebounceTimer);
+        this._scanDebounceTimer = null;
+        if (this._mutationObserver) {
+          this._mutationObserver.disconnect();
+          this._mutationObserver = null;
+        }
+        this._disconnectTracking();
+        return;
+      }
+      if (!this._isFeatureEnabled()) return;
+      this._startDomObserver();
+      this._handleRouteCheck(true);
+    }
+
+    /**
+     * 应用最新全局配置
+     * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
+     */
+    apply(rawConfig) {
+      this._config = Config.normalizeConfig(rawConfig);
+      this._syncTheme();
+
+      if (!this._isFeatureEnabled()) {
+        this._cancelEditing(true);
+        this._setExpanded(false, true);
+        this._updateVisibility();
+        return;
+      }
+
+      if (document.body && !this._host) {
+        this._ensureMounted();
+      }
+      this._startDomObserver();
+      this._updateVisibility();
+      this._scheduleScan(false);
+    }
+
+    /**
+     * 同步来自 DomLocator 的 AI 生命周期状态（流式 thinking 期间抑制高频重绘）
+     * @param {'idle' | 'typing' | 'thinking' | 'delivered'} state
+     */
+    setInteractionState(state) {
+      const prev = this._interactionState;
+      this._interactionState = state || 'idle';
+
+      // AI 流式回复结束瞬间，核对 URL 是否已生成正式 conversationId 并安排一次防抖复扫
+      if (prev === 'thinking' && (this._interactionState === 'delivered' || this._interactionState === 'idle')) {
+        this._syncConversationIdentity();
+        this._scheduleScan(false);
+      }
+    }
+
+    /**
+     * 彻底销毁观察器、定时器与宿主 DOM
+     */
+    destroy() {
+      this._initialized = false;
+      clearTimeout(this._scanDebounceTimer);
+      clearTimeout(this._collapseTimer);
+      clearTimeout(this._scrollThrottleTimer);
+      clearTimeout(this._clearConfirmTimer);
+
+      if (this._mutationObserver) {
+        this._mutationObserver.disconnect();
+        this._mutationObserver = null;
+      }
+      if (this._themeObserver) {
+        this._themeObserver.disconnect();
+        this._themeObserver = null;
+      }
+      this._disconnectTracking();
+
+      global.removeEventListener('resize', this._boundOnResize);
+      global.removeEventListener('popstate', this._boundOnPopState);
+      document.removeEventListener('visibilitychange', this._boundOnVisibility);
+      if (this._navigationTarget) {
+        this._navigationTarget.removeEventListener('navigatesuccess', this._boundOnNavigate);
+        this._navigationTarget = null;
+      }
+      clearTimeout(this._saveTipTimer);
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.removeListener(this._boundOnStorageChanged);
+      }
+
+      if (this._host) {
+        this._host.remove();
+        this._host = null;
+        this._shadow = null;
+        this._els = {};
+      }
+    }
+
+    /**
+     * 监听来自其他标签页对 ghb_nav_labels 的更新，实时同步当前对话的书签命名
+     */
+    _handleStorageChanged(changes, areaName) {
+      if (areaName !== 'local' || !changes || !changes[LABELS_STORAGE_KEY]) return;
+      if (this._pendingLabelSaves > 0) return;
+
+      const nextStore = changes[LABELS_STORAGE_KEY].newValue;
+      this._labelsStore = nextStore && typeof nextStore === 'object' ? nextStore : {};
+
+      if (this._items.length >= MIN_TURNS_TO_SHOW && this._editingIndex < 0) {
+        this._renderListAndRail();
+        this._applyActiveIndex(Math.max(0, this._activeIndex), true);
+      }
+    }
+
+    /**
+     * 检查并同步当前对话 ID：
+     * - 从新建对话（null）获得正式 ID 后，将内存草稿命名自动挂载并持久化到该对话；
+     * - 切换到另一对话或回到新对话时，清空草稿并重置清空按钮确认态。
+     * @returns {boolean} conversationId 是否发生变化
+     */
+    _syncConversationIdentity() {
+      const nextId = extractConversationId();
+      const prevId = this._conversationId;
+      if (nextId === prevId) return false;
+
+      this._conversationId = nextId;
+      this._resetClearConfirm();
+
+      // 场景 1：新建对话刚生成正式 URL ID，把用户在内存里命名的标签同步落库
+      if (!prevId && nextId && Object.keys(this._draftLabels).length > 0) {
+        const existing =
+          this._labelsStore[nextId] && this._labelsStore[nextId].labels
+            ? { ...this._labelsStore[nextId].labels }
+            : {};
+        this._labelsStore[nextId] = {
+          updatedAt: Date.now(),
+          labels: { ...existing, ...this._draftLabels }
+        };
+        this._draftLabels = {};
+        this._persistLabelsStore();
+        return true;
+      }
+
+      // 场景 2：切换到另一个对话或新开空白对话
+      this._draftLabels = {};
+      this._cancelEditing(true);
+      return true;
+    }
+
+    /**
+     * 获取当前对话的自定义命名映射表
+     * @returns {Record<string, string>}
+     */
+    _getCurrentLabelsMap() {
+      if (this._conversationId) {
+        const rec = this._labelsStore[this._conversationId];
+        return rec && rec.labels && typeof rec.labels === 'object' ? rec.labels : {};
+      }
+      return this._draftLabels;
+    }
+
+    /**
+     * 获取某一轮的自定义命名（无则返回空串）
+     * @param {number} idx
+     * @returns {string}
+     */
+    _getCustomLabel(idx) {
+      const map = this._getCurrentLabelsMap();
+      const val = map[String(idx)];
+      return typeof val === 'string' ? val.trim() : '';
+    }
+
+    /**
+     * 设置或清除某一轮的自定义命名（空串即删除并恢复自动摘要）
+     * @param {number} idx
+     * @param {string} rawText
+     */
+    _setCustomLabel(idx, rawText) {
+      const clean = String(rawText || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, MAX_CUSTOM_LABEL_LEN);
+      const key = String(idx);
+
+      // 同步确认最新 URL 是否已有 conversationId
+      this._syncConversationIdentity();
+
+      if (this._conversationId) {
+        const prevRec = this._labelsStore[this._conversationId];
+        const nextLabels = prevRec && prevRec.labels ? { ...prevRec.labels } : {};
+        if (clean) {
+          nextLabels[key] = clean;
+          this._labelsStore[this._conversationId] = {
+            updatedAt: Date.now(),
+            labels: nextLabels
+          };
+        } else {
+          delete nextLabels[key];
+          if (Object.keys(nextLabels).length > 0) {
+            this._labelsStore[this._conversationId] = {
+              updatedAt: Date.now(),
+              labels: nextLabels
+            };
+          } else {
+            delete this._labelsStore[this._conversationId];
+          }
+        }
+        this._persistLabelsStore();
+      } else {
+        if (clean) {
+          this._draftLabels[key] = clean;
+        } else {
+          delete this._draftLabels[key];
+        }
+      }
+    }
+
+    /**
+     * 清空当前对话的全部自定义命名
+     */
+    _clearCurrentConversationLabels() {
+      this._resetClearConfirm();
+      if (this._conversationId) {
+        delete this._labelsStore[this._conversationId];
+        this._persistLabelsStore();
+      } else {
+        this._draftLabels = {};
+      }
+
+      if (this._items.length >= MIN_TURNS_TO_SHOW) {
+        this._renderListAndRail();
+        this._applyActiveIndex(Math.max(0, this._activeIndex), true);
+      }
+    }
+
+    /**
+     * 异步写入 ghb_nav_labels（带轻量防回弹计数）
+     */
+    _persistLabelsStore() {
+      this._pendingLabelSaves += 1;
+      saveAllLabelsStore(this._labelsStore)
+        .then((res) => {
+          if (res && res.ok === false) {
+            this._notifyLabelSaveFailed(res.quota);
+          }
+        })
+        .finally(() => {
+          setTimeout(() => {
+            this._pendingLabelSaves = Math.max(0, this._pendingLabelSaves - 1);
+          }, 80);
+        });
+    }
+
+    /**
+     * 自定义命名保存失败时的温和轻提示（临时复用目录脚注文案，3 秒后自动恢复）
+     * @param {boolean} isQuota
+     */
+    _notifyLabelSaveFailed(isQuota) {
+      const el = this._shadow && this._shadow.getElementById('ghb-nav-count');
+      if (!el) return;
+      const original = el.textContent;
+      const tip = isQuota ? '存储空间不足，命名未保存' : '命名保存失败';
+      el.textContent = tip;
+      el.title = isQuota
+        ? '本地存储空间不足（Chrome 10MB 上限），请删除部分壁纸或自定义角色后再试'
+        : '本地存储写入失败，请稍后重试';
+      clearTimeout(this._saveTipTimer);
+      this._saveTipTimer = setTimeout(() => {
+        if (el.textContent === tip) el.textContent = original;
+        el.removeAttribute('title');
+      }, 3000);
+    }
+
+    /**
+     * 判断功能开关是否启用（受总开关 + 长对话导航开关控制）
+     */
+    _isFeatureEnabled() {
+      const cfg = this._config;
+      return Boolean(cfg && cfg.enabled && cfg.chatNav && cfg.chatNav.enabled);
+    }
+
+    /**
+     * 判断当前是否应处于窄屏自动隐藏态（< 900px）
+     */
+    _isNarrowHidden() {
+      const cfg = this._config;
+      if (!cfg || !cfg.chatNav || !cfg.chatNav.autoHideNarrow) {
+        return false;
+      }
+      const vw = global.innerWidth || 1280;
+      return vw < NARROW_BREAKPOINT_PX;
+    }
+
+    /**
+     * 挂载 Shadow DOM 宿主与极简骨架
+     */
+    _ensureMounted() {
+      if (this._host && document.documentElement.contains(this._host)) {
+        return;
+      }
+
+      const existing = document.getElementById(HOST_ID);
+      if (existing) existing.remove();
+
+      const host = document.createElement('div');
+      host.id = HOST_ID;
+      document.documentElement.appendChild(host);
+
+      const shadow = host.attachShadow({ mode: 'open' });
+      const styleEl = document.createElement('style');
+      styleEl.textContent = buildNavStyles();
+
+      const root = document.createElement('div');
+      root.className = 'ghb-nav-root ghb-nav-hidden';
+      root.setAttribute('data-theme', 'light');
+      root.innerHTML = `
+        <div class="ghb-nav-rail" id="ghb-nav-rail" aria-label="长对话导航导轨" title="悬停展开对话目录"></div>
+        <aside class="ghb-nav-card" id="ghb-nav-card" aria-label="长对话导航目录">
+          <div class="ghb-nav-header">
+            <span class="ghb-nav-title">${ICON_LIST_SVG}<span>对话目录</span></span>
+            <div class="ghb-nav-header-right">
+              <button
+                type="button"
+                class="ghb-nav-clear-btn ghb-nav-hidden-el"
+                id="ghb-nav-clear-btn"
+                title="清空本对话自定义命名"
+                aria-label="清空本对话自定义命名"
+              >${ICON_CLEAR_LABELS_SVG}</button>
+              <span class="ghb-nav-pos" id="ghb-nav-pos">01 / 01</span>
+            </div>
+          </div>
+          <div class="ghb-nav-list" id="ghb-nav-list" role="list"></div>
+          <div class="ghb-nav-footer">
+            <span class="ghb-nav-count" id="ghb-nav-count">共 0 轮</span>
+            <div class="ghb-nav-actions">
+              <button type="button" class="ghb-nav-action-btn" id="ghb-nav-top-btn" title="回到顶部" aria-label="回到顶部">
+                ${ICON_TOP_SVG}
+              </button>
+              <button type="button" class="ghb-nav-action-btn" id="ghb-nav-bottom-btn" title="回到底部" aria-label="回到底部">
+                ${ICON_BOTTOM_SVG}
+              </button>
+            </div>
+          </div>
+        </aside>
+      `;
+
+      shadow.appendChild(styleEl);
+      shadow.appendChild(root);
+
+      this._host = host;
+      this._shadow = shadow;
+      this._els = {
+        root,
+        rail: root.querySelector('#ghb-nav-rail'),
+        card: root.querySelector('#ghb-nav-card'),
+        clearBtn: root.querySelector('#ghb-nav-clear-btn'),
+        pos: root.querySelector('#ghb-nav-pos'),
+        list: root.querySelector('#ghb-nav-list'),
+        count: root.querySelector('#ghb-nav-count'),
+        topBtn: root.querySelector('#ghb-nav-top-btn'),
+        bottomBtn: root.querySelector('#ghb-nav-bottom-btn')
+      };
+
+      this._bindUIEvents();
+    }
+
+    /**
+     * 绑定展开/收起、列表点击跳转、原地重命名编辑、防滚动误收与底部快捷栏事件
+     */
+    _bindUIEvents() {
+      const { rail, card, clearBtn, list, topBtn, bottomBtn } = this._els;
+
+      const handleEnter = () => {
+        this._isHovering = true;
+        clearTimeout(this._collapseTimer);
+        this._collapseTimer = null;
+        this._setExpanded(true);
+      };
+
+      const handleLeave = () => {
+        this._isHovering = false;
+        // 只要存在条目处于编辑态，彻底锁定保持展开，忽略鼠标移出
+        if (this._editingIndex >= 0) return;
+        this._scheduleCollapse();
+      };
+
+      rail.addEventListener('mouseenter', handleEnter);
+      card.addEventListener('mouseenter', handleEnter);
+      rail.addEventListener('mouseleave', handleLeave);
+      card.addEventListener('mouseleave', handleLeave);
+
+      // 触控或键盘用户轻点导轨时亦可展开
+      rail.addEventListener('click', () => {
+        clearTimeout(this._collapseTimer);
+        this._setExpanded(true);
+      });
+
+      // 用户在目录内部滚动时顺延保护，防止鼠标微移触发误收起
+      const markInternalScroll = () => {
+        this._lastInternalScrollAt = performance.now();
+        clearTimeout(this._collapseTimer);
+        this._collapseTimer = null;
+      };
+      list.addEventListener('scroll', markInternalScroll, { passive: true });
+      list.addEventListener('wheel', markInternalScroll, { passive: true });
+
+      // 事件委托：点击编辑按钮进入原地重命名，点击条目主体平滑跳转
+      list.addEventListener('click', (event) => {
+        const el = event.target instanceof Element ? event.target : null;
+        if (!el) return;
+
+        // 编辑输入框内的点击不触发跳转
+        if (el.closest('.ghb-nav-edit-input')) return;
+
+        const editBtn = el.closest('[data-ghb-nav-edit]');
+        if (editBtn) {
+          event.preventDefault();
+          event.stopPropagation();
+          const idx = Number(editBtn.getAttribute('data-ghb-nav-edit'));
+          if (Number.isInteger(idx) && idx >= 0 && idx < this._items.length) {
+            this._startEditing(idx);
+          }
+          return;
+        }
+
+        const itemBtn = el.closest('[data-ghb-nav-idx]');
+        if (!itemBtn) return;
+        const idx = Number(itemBtn.getAttribute('data-ghb-nav-idx'));
+        if (Number.isInteger(idx) && idx >= 0 && idx < this._items.length) {
+          this._jumpToIndex(idx);
+        }
+      });
+
+      // 双击任意条目进入原地重命名
+      list.addEventListener('dblclick', (event) => {
+        const el = event.target instanceof Element ? event.target : null;
+        if (!el || el.closest('.ghb-nav-edit-input')) return;
+        const itemBtn = el.closest('[data-ghb-nav-idx]');
+        if (!itemBtn) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const idx = Number(itemBtn.getAttribute('data-ghb-nav-idx'));
+        if (Number.isInteger(idx) && idx >= 0 && idx < this._items.length) {
+          this._startEditing(idx);
+        }
+      });
+
+      // 清空本对话自定义命名（二次点击防误触）
+      clearBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this._clearArmed) {
+          this._clearArmed = true;
+          clearBtn.classList.add('ghb-nav-clear-armed');
+          clearBtn.textContent = '确认清空?';
+          clearBtn.title = '再次点击以清空本对话所有自定义命名';
+          clearTimeout(this._clearConfirmTimer);
+          this._clearConfirmTimer = setTimeout(() => {
+            this._resetClearConfirm();
+          }, CLEAR_CONFIRM_TTL_MS);
+          return;
+        }
+        this._clearCurrentConversationLabels();
+      });
+
+      // 回到顶部 / 回到底部
+      topBtn.addEventListener('click', () => this._scrollToEdge('top'));
+      bottomBtn.addEventListener('click', () => this._scrollToEdge('bottom'));
+    }
+
+    /**
+     * 复位清空命名按钮的二次确认状态
+     */
+    _resetClearConfirm() {
+      clearTimeout(this._clearConfirmTimer);
+      this._clearConfirmTimer = null;
+      this._clearArmed = false;
+      const btn = this._els.clearBtn;
+      if (!btn) return;
+      btn.classList.remove('ghb-nav-clear-armed');
+      btn.innerHTML = ICON_CLEAR_LABELS_SVG;
+      btn.title = '清空本对话自定义命名';
+    }
+
+    /**
+     * 同步清空按钮显隐（仅在当前对话存在至少 1 条自定义命名时展示）
+     */
+    _syncClearButtonVisibility() {
+      const btn = this._els.clearBtn;
+      if (!btn) return;
+      const hasAnyLabel = Object.keys(this._getCurrentLabelsMap()).length > 0;
+      btn.classList.toggle('ghb-nav-hidden-el', !hasAnyLabel);
+      if (!hasAnyLabel && this._clearArmed) {
+        this._resetClearConfirm();
+      }
+    }
+
+    /**
+     * 进入指定条目的原地编辑状态（自动聚焦选中、锁定目录展开）
+     * @param {number} idx
+     */
+    _startEditing(idx) {
+      const listEl = this._els.list;
+      if (!listEl || idx < 0 || idx >= this._items.length) return;
+
+      // 若已有其他条目处于编辑态，先提交保存该条目
+      if (this._editingIndex >= 0 && this._editingIndex !== idx) {
+        this._commitActiveEdit();
+      }
+
+      const row = listEl.children[idx];
+      if (!(row instanceof HTMLElement)) return;
+
+      this._editingIndex = idx;
+      this._editCommitGuard = false;
+      clearTimeout(this._collapseTimer);
+      this._collapseTimer = null;
+      this._setExpanded(true);
+
+      const item = this._items[idx];
+      const existingCustom = this._getCustomLabel(idx);
+      const initialVal = existingCustom || item.summary;
+
+      row.classList.add('ghb-nav-editing');
+      row.textContent = '';
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'ghb-nav-num';
+      numSpan.textContent = formatOrder(idx);
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'ghb-nav-edit-input';
+      input.maxLength = MAX_CUSTOM_LABEL_LEN;
+      input.value = initialVal;
+      input.placeholder = '输入标题，留空恢复默认';
+      input.setAttribute('aria-label', `为第 ${idx + 1} 轮对话自定义命名`);
+
+      row.appendChild(numSpan);
+      row.appendChild(input);
+
+      // 拦截冒泡，避免编辑时按键触发 Gemini 快捷键或关闭外层抽屉
+      const stopKeyBubble = (e) => {
+        e.stopPropagation();
+      };
+      input.addEventListener('keyup', stopKeyBubble);
+      input.addEventListener('keypress', stopKeyBubble);
+
+      input.addEventListener('keydown', (event) => {
+        event.stopPropagation();
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          this._finishEditing(idx, input.value, true);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          this._finishEditing(idx, '', false);
+        }
+      });
+
+      input.addEventListener('blur', () => {
+        this._finishEditing(idx, input.value, true);
+      });
+
+      requestAnimationFrame(() => {
+        if (this._editingIndex === idx && input.isConnected) {
+          input.focus();
+          input.select();
+        }
+      });
+    }
+
+    /**
+     * 提交当前正在编辑的输入框内容
+     */
+    _commitActiveEdit() {
+      if (this._editingIndex < 0 || !this._els.list) return;
+      const row = this._els.list.children[this._editingIndex];
+      const input = row ? row.querySelector('.ghb-nav-edit-input') : null;
+      const val = input instanceof HTMLInputElement ? input.value : '';
+      this._finishEditing(this._editingIndex, val, true);
+    }
+
+    /**
+     * 取消当前编辑态（如禁用模块或切换会话时调用）
+     * @param {boolean} silent 是否跳过单行 DOM 重建
+     */
+    _cancelEditing(silent) {
+      if (this._editingIndex < 0) return;
+      const idx = this._editingIndex;
+      this._editingIndex = -1;
+      this._editCommitGuard = false;
+      this._pendingRescanAfterEdit = false;
+      if (!silent) {
+        this._rebuildSingleRow(idx);
+      }
+    }
+
+    /**
+     * 完成原地编辑（保存或取消），释放展开锁并按需恢复悬停自动收起
+     * @param {number} idx
+     * @param {string} rawValue
+     * @param {boolean} shouldSave
+     */
+    _finishEditing(idx, rawValue, shouldSave) {
+      if (this._editCommitGuard || this._editingIndex !== idx) return;
+      this._editCommitGuard = true;
+      this._editingIndex = -1;
+
+      if (shouldSave) {
+        const trimmed = String(rawValue || '').replace(/\s+/g, ' ').trim();
+        const item = this._items[idx];
+        const existingCustom = this._getCustomLabel(idx);
+        // 若用户未曾自定义命名且原样回车未改写摘要，保持未自定义状态，不误加书签点
+        if (!existingCustom && item && trimmed === item.summary) {
+          // 保持默认自动摘要
+        } else {
+          this._setCustomLabel(idx, trimmed);
+        }
+      }
+
+      this._rebuildSingleRow(idx);
+      this._syncRailLabeledDots();
+      this._syncClearButtonVisibility();
+      this._editCommitGuard = false;
+
+      if (this._pendingRescanAfterEdit) {
+        this._pendingRescanAfterEdit = false;
+        this._scheduleScan(false);
+      }
+
+      // 若退出编辑态时鼠标已不在目录区域内，平滑恢复悬停自动收起
+      if (!this._isHovering) {
+        this._scheduleCollapse();
+      }
+    }
+
+    /**
+     * 构造单个目录行 DOM（支持自定义名称与悬停编辑按钮）
+     * @param {number} idx
+     * @returns {HTMLDivElement}
+     */
+    _createRowElement(idx) {
+      const item = this._items[idx];
+      const customLabel = this._getCustomLabel(idx);
+      const displayLabel = customLabel || item.summary;
+
+      const row = document.createElement('div');
+      row.className = 'ghb-nav-row';
+      row.setAttribute('role', 'listitem');
+      if (idx === this._activeIndex) {
+        row.classList.add('ghb-nav-active');
+      }
+      if (customLabel) {
+        row.classList.add('ghb-nav-custom');
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghb-nav-item';
+      btn.setAttribute('data-ghb-nav-idx', String(idx));
+      btn.title = customLabel
+        ? `${formatOrder(idx)}. ${customLabel}\n原提问：${item.summary}\n（双击可重命名）`
+        : `${formatOrder(idx)}. ${item.summary}\n（双击可自定义命名）`;
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'ghb-nav-num';
+      numSpan.textContent = formatOrder(idx);
+
+      const markSpan = document.createElement('span');
+      markSpan.className = 'ghb-nav-mark';
+      markSpan.setAttribute('aria-hidden', 'true');
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'ghb-nav-text';
+      textSpan.textContent = displayLabel;
+
+      btn.appendChild(numSpan);
+      btn.appendChild(markSpan);
+      btn.appendChild(textSpan);
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'ghb-nav-edit-btn';
+      editBtn.setAttribute('data-ghb-nav-edit', String(idx));
+      editBtn.setAttribute('aria-label', `重命名第 ${idx + 1} 轮`);
+      editBtn.title = '自定义命名（留空恢复默认）';
+      editBtn.innerHTML = ICON_EDIT_SVG;
+
+      row.appendChild(btn);
+      row.appendChild(editBtn);
+      return row;
+    }
+
+    /**
+     * 仅重建单个条目行（编辑保存/取消时零闪烁、不影响滚动位置）
+     * @param {number} idx
+     */
+    _rebuildSingleRow(idx) {
+      const listEl = this._els.list;
+      if (!listEl || idx < 0 || idx >= this._items.length) return;
+      const oldRow = listEl.children[idx];
+      if (!oldRow) return;
+      const freshRow = this._createRowElement(idx);
+      listEl.replaceChild(freshRow, oldRow);
+    }
+
+    /**
+     * 同步导轨上已自定义命名轮次的低饱和书签微高亮
+     */
+    _syncRailLabeledDots() {
+      const dotCount = this._railMap.length;
+      const total = this._items.length;
+      if (dotCount === 0 || total === 0) return;
+
+      const labeledDots = new Set();
+      const map = this._getCurrentLabelsMap();
+      for (const [k, v] of Object.entries(map)) {
+        const idx = Number(k);
+        if (Number.isInteger(idx) && idx >= 0 && idx < total && typeof v === 'string' && v.trim()) {
+          const dotIdx = total <= 1 ? 0 : Math.round((idx / (total - 1)) * (dotCount - 1));
+          labeledDots.add(dotIdx);
+        }
+      }
+
+      for (let i = 0; i < dotCount; i += 1) {
+        this._railMap[i].classList.toggle('ghb-nav-dot-labeled', labeledDots.has(i));
+      }
+    }
+
+    /**
+     * 延迟 260ms 自动收起目录；若处于编辑态或刚发生内部滚动则绝不误收
+     */
+    _scheduleCollapse() {
+      if (this._editingIndex >= 0) return;
+
+      clearTimeout(this._collapseTimer);
+      this._collapseTimer = setTimeout(() => {
+        this._collapseTimer = null;
+        if (this._isHovering || this._editingIndex >= 0) return;
+
+        const sinceScroll = performance.now() - this._lastInternalScrollAt;
+        if (sinceScroll < SCROLL_PROTECT_MS) {
+          this._scheduleCollapse();
+          return;
+        }
+        this._setExpanded(false);
+      }, HOVER_COLLAPSE_DELAY_MS);
+    }
+
+    /**
+     * 切换目录展开 / 收起状态
+     * @param {boolean} expanded
+     * @param {boolean} [force]
+     */
+    _setExpanded(expanded, force = false) {
+      const next = Boolean(expanded);
+      if (!next && !force && this._editingIndex >= 0) {
+        return;
+      }
+      if (this._expanded === next) return;
+      this._expanded = next;
+
+      if (this._els.root) {
+        this._els.root.classList.toggle('ghb-nav-expanded', next);
+      }
+
+      if (next) {
+        this._ensureActiveItemVisibleInCard();
+      } else {
+        this._resetClearConfirm();
+      }
+    }
+
+    /**
+     * 同步目录的浅色/深色护眼主题（跟随页面主题、纯色背景亮度及高清浮卡色调）
+     */
+    _syncTheme() {
+      if (!this._els.root) return;
+      const root = document.documentElement;
+      let isDark = false;
+
+      if (root) {
+        const cardTone = root.getAttribute('data-ghb-card-tone');
+        const pageTheme = root.getAttribute('data-ghb-page-theme');
+
+        if (
+          this._config &&
+          this._config.enabled &&
+          this._config.background.mode === 'floating_cards' &&
+          (cardTone === 'dark' || cardTone === 'light')
+        ) {
+          isDark = cardTone === 'dark';
+        } else if (
+          this._config &&
+          this._config.enabled &&
+          this._config.background.mode === 'solid'
+        ) {
+          const hex =
+            this._config.background.solidType === 'gradient'
+              ? this._config.background.gradientStart
+              : this._config.background.solidColor;
+          isDark = Config.isDarkHex(hex);
+        } else if (pageTheme === 'dark' || pageTheme === 'light') {
+          isDark = pageTheme === 'dark';
+        } else if (global.matchMedia) {
+          isDark = global.matchMedia('(prefers-color-scheme: dark)').matches;
+        }
+      }
+
+      this._els.root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    }
+
+    /**
+     * 监听 html 主题属性变更，实时切换目录浅/深磨砂色调
+     */
+    _startThemeWatcher() {
+      if (this._themeObserver || !document.documentElement) return;
+      this._themeObserver = new MutationObserver(() => {
+        this._syncTheme();
+      });
+      this._themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-ghb-page-theme', 'data-ghb-card-tone', 'class']
+      });
+    }
+
+    /**
+     * 检查路由是否切换并同步对话 ID
+     * @param {boolean} forceScan
+     */
+    _handleRouteCheck(forceScan) {
+      const href = global.location ? global.location.href : '';
+      const idChanged = this._syncConversationIdentity();
+      if (href !== this._lastHref || idChanged || forceScan) {
+        this._lastHref = href;
+        this._scheduleScan(true);
+      }
+    }
+
+    /**
+     * 启动 400ms 防抖 DOM 观察器（仅观察 childList，避免文本流式输出高频触发）
+     */
+    _startDomObserver() {
+      if (this._mutationObserver || !document.body || document.hidden) return;
+
+      this._mutationObserver = new MutationObserver((mutations) => {
+        if (!this._isFeatureEnabled()) return;
+
+        // 检测 SPA 路由切换与新对话 ID 生成
+        const href = global.location ? global.location.href : '';
+        if (href !== this._lastHref) {
+          this._handleRouteCheck(true);
+          return;
+        }
+
+        // 过滤仅涉及扩展自身节点的变动
+        let hasRelevantChildChange = false;
+        for (let i = 0; i < mutations.length; i += 1) {
+          const m = mutations[i];
+          if (m.type !== 'childList') continue;
+          if (m.addedNodes.length === 0 && m.removedNodes.length === 0) continue;
+          const t = m.target;
+          if (t instanceof Element && (t.id === HOST_ID || t.id === 'ghb-ui-host' || t.id === 'ghb-pet-stage')) {
+            continue;
+          }
+          hasRelevantChildChange = true;
+          break;
+        }
+
+        if (!hasRelevantChildChange) return;
+
+        // AI 流式输出期间严禁高频重绘：仅当提问节点总数变化或存在尚未填充完成的占位摘要时才安排防抖扫描
+        if (this._interactionState === 'thinking') {
+          const currentCount = this._countUserQueriesFast();
+          const hasUnresolvedPlaceholder = this._items.some(
+            (it) => it.summary === '[未命名提问]'
+          );
+          if (currentCount === this._items.length && !hasUnresolvedPlaceholder) {
+            return;
+          }
+        }
+
+        this._scheduleScan(false);
+      });
+
+      this._mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true
+      });
+    }
+
+    /**
+     * 快速统计当前页面用户提问数量（用于流式输出期极低开销短路判定）
+     */
+    _countUserQueriesFast() {
+      const primary = document.querySelectorAll(USER_QUERY_PRIMARY_SELECTOR);
+      if (primary.length > 0) return primary.length;
+      return document.querySelectorAll(USER_QUERY_FALLBACK_SELECTOR).length;
+    }
+
+    /**
+     * 400ms 防抖调度提问扫描
+     * @param {boolean} forceReset
+     */
+    _scheduleScan(forceReset) {
+      clearTimeout(this._scanDebounceTimer);
+      this._scanDebounceTimer = setTimeout(() => {
+        this._scanDebounceTimer = null;
+        this._scanNow(forceReset);
+      }, SCAN_DEBOUNCE_MS);
+    }
+
+    /**
+     * 窗口尺寸变化响应（窄屏自动隐藏 + 重新计算高亮）
+     */
+    _handleResize() {
+      if (this._isNarrowHidden()) {
+        this._cancelEditing(true);
+        this._setExpanded(false, true);
+      }
+      this._updateVisibility();
+      if (this._shouldShow()) {
+        this._onScrollThrottled();
+      }
+    }
+
+    /**
+     * 查询并去重当前对话中的所有用户提问节点
+     * @returns {HTMLElement[]}
+     */
+    _queryUserElements() {
+      let rawList = Array.from(document.querySelectorAll(USER_QUERY_PRIMARY_SELECTOR));
+      if (rawList.length === 0) {
+        rawList = Array.from(document.querySelectorAll(USER_QUERY_FALLBACK_SELECTOR));
+      }
+
+      const valid = [];
+      for (let i = 0; i < rawList.length; i += 1) {
+        const el = rawList[i];
+        if (!(el instanceof HTMLElement) || !el.isConnected) continue;
+        // 排除被其他已匹配用户提问节点包含的嵌套子节点
+        const isNested = valid.some((parent) => parent.contains(el));
+        if (isNested) continue;
+        valid.push(el);
+      }
+      return valid;
+    }
+
+    /**
+     * 扫描对话提问并仅在列表实质变化时刷新目录 DOM（编辑态下延后重绘，绝不打断输入）
+     * @param {boolean} forceReset
+     */
+    _scanNow(forceReset) {
+      if (!this._isFeatureEnabled()) {
+        this._updateVisibility();
+        return;
+      }
+
+      if (this._editingIndex >= 0) {
+        this._pendingRescanAfterEdit = true;
+        return;
+      }
+
+      const idChanged = this._syncConversationIdentity();
+      const elements = this._queryUserElements();
+      const nextItems = elements.map((el) => ({
+        element: el,
+        targetEl: resolveHighlightTarget(el),
+        summary: extractQuerySummary(el)
+      }));
+
+      const changed = forceReset || idChanged || !this._isSameItemList(this._items, nextItems);
+      if (!changed) {
+        this._updateVisibility();
+        return;
+      }
+
+      this._items = nextItems;
+
+      if (this._items.length < MIN_TURNS_TO_SHOW) {
+        this._activeIndex = -1;
+        this._setExpanded(false, true);
+        this._disconnectTracking();
+        this._updateVisibility();
+        return;
+      }
+
+      this._renderListAndRail();
+      this._updateVisibility();
+      this._setupTracking();
+      this._updateActiveIndex(true);
+    }
+
+    /**
+     * 对比前后提问快照是否完全一致（避免无变化重绘）
+     */
+    _isSameItemList(prev, next) {
+      if (prev.length !== next.length) return false;
+      for (let i = 0; i < prev.length; i += 1) {
+        if (prev[i].element !== next[i].element || prev[i].summary !== next[i].summary) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /**
+     * 判断当前是否应展示右侧导轨
+     */
+    _shouldShow() {
+      return (
+        this._isFeatureEnabled() &&
+        !this._isNarrowHidden() &&
+        this._items.length >= MIN_TURNS_TO_SHOW
+      );
+    }
+
+    /**
+     * 同步宿主显隐状态
+     */
+    _updateVisibility() {
+      if (!this._els.root) return;
+      const show = this._shouldShow();
+      this._els.root.classList.toggle('ghb-nav-hidden', !show);
+      if (!show) {
+        this._setExpanded(false, true);
+      }
+    }
+
+    /**
+     * 渲染右侧极细导轨指示点与展开态提问目录列表
+     */
+    _renderListAndRail() {
+      const { rail, list, count } = this._els;
+      if (!rail || !list) return;
+
+      const total = this._items.length;
+
+      // 1. 渲染目录列表
+      const listFrag = document.createDocumentFragment();
+      for (let i = 0; i < total; i += 1) {
+        listFrag.appendChild(this._createRowElement(i));
+      }
+      list.textContent = '';
+      list.appendChild(listFrag);
+
+      // 2. 渲染极细导轨小短线（超过 MAX_RAIL_DOTS 时均匀映射，保证导轨永远轻盈紧凑）
+      const dotCount = Math.min(total, MAX_RAIL_DOTS);
+      this._railMap = [];
+      const railFrag = document.createDocumentFragment();
+      for (let d = 0; d < dotCount; d += 1) {
+        const dot = document.createElement('span');
+        dot.className = 'ghb-nav-dot';
+        railFrag.appendChild(dot);
+        this._railMap.push(dot);
+      }
+      rail.textContent = '';
+      rail.appendChild(railFrag);
+      this._syncRailLabeledDots();
+
+      // 3. 更新总轮数文案与清空命名按钮显隐
+      if (count) {
+        count.textContent = `共 ${total} 轮`;
+      }
+      this._syncClearButtonVisibility();
+    }
+
+    /**
+     * 探测当前对话所在的实际纵向滚动容器
+     * @returns {HTMLElement | null}
+     */
+    _findScrollContainer() {
+      const firstEl = this._items[0] && this._items[0].element;
+      if (firstEl && firstEl.isConnected) {
+        let node = firstEl.parentElement;
+        while (node && node !== document.body && node !== document.documentElement) {
+          if (isVerticallyScrollable(node)) {
+            return node;
+          }
+          node = node.parentElement;
+        }
+      }
+
+      for (const sel of SCROLLER_SELECTORS) {
+        const el = document.querySelector(sel);
+        if (isVerticallyScrollable(el)) {
+          return /** @type {HTMLElement} */ (el);
+        }
+      }
+      return null;
+    }
+
+    /**
+     * 挂载 IntersectionObserver 与节流滚动监听，实时追踪当前阅读轮次
+     */
+    _setupTracking() {
+      this._disconnectTracking();
+      if (this._items.length < MIN_TURNS_TO_SHOW || document.hidden) return;
+
+      const scroller = this._findScrollContainer();
+      this._observedScrollEl = scroller;
+
+      if (typeof IntersectionObserver === 'function') {
+        try {
+          this._intersectionObserver = new IntersectionObserver(
+            () => {
+              this._onScrollThrottled();
+            },
+            {
+              root: scroller || null,
+              rootMargin: '-12% 0px -48% 0px',
+              threshold: [0, 0.25, 0.75]
+            }
+          );
+
+          for (let i = 0; i < this._items.length; i += 1) {
+            this._intersectionObserver.observe(this._items[i].element);
+          }
+        } catch (_err) {
+          this._intersectionObserver = null;
+        }
+      }
+
+      const scrollTarget = scroller || global;
+      scrollTarget.addEventListener('scroll', this._boundOnContainerScroll, { passive: true });
+    }
+
+    /**
+     * 解绑当前阅读位置监听
+     */
+    _disconnectTracking() {
+      if (this._intersectionObserver) {
+        this._intersectionObserver.disconnect();
+        this._intersectionObserver = null;
+      }
+      if (this._observedScrollEl) {
+        this._observedScrollEl.removeEventListener('scroll', this._boundOnContainerScroll);
+        this._observedScrollEl = null;
+      }
+      global.removeEventListener('scroll', this._boundOnContainerScroll);
+      clearTimeout(this._scrollThrottleTimer);
+      this._scrollThrottleTimer = null;
+    }
+
+    /**
+     * 120ms 节流刷新当前高亮条目
+     */
+    _onScrollThrottled() {
+      if (performance.now() < this._jumpLockUntil) return;
+
+      const now = performance.now();
+      const elapsed = now - this._lastScrollCalcAt;
+      if (elapsed >= SCROLL_THROTTLE_MS) {
+        this._lastScrollCalcAt = now;
+        clearTimeout(this._scrollThrottleTimer);
+        this._scrollThrottleTimer = null;
+        this._updateActiveIndex(false);
+        return;
+      }
+
+      if (this._scrollThrottleTimer === null) {
+        this._scrollThrottleTimer = setTimeout(() => {
+          this._scrollThrottleTimer = null;
+          this._lastScrollCalcAt = performance.now();
+          this._updateActiveIndex(false);
+        }, SCROLL_THROTTLE_MS - elapsed);
+      }
+    }
+
+    /**
+     * 计算并更新当前视口所在的提问索引（兼顾长回复跨屏场景）
+     * @param {boolean} forceSync
+     */
+    _updateActiveIndex(forceSync) {
+      const total = this._items.length;
+      if (total === 0) return;
+
+      const scroller = this._observedScrollEl && this._observedScrollEl.isConnected
+        ? this._observedScrollEl
+        : null;
+      const viewRect = scroller
+        ? scroller.getBoundingClientRect()
+        : { top: 0, bottom: global.innerHeight || 800, height: global.innerHeight || 800 };
+
+      const anchorY = viewRect.top + viewRect.height * 0.35;
+
+      let bestVisibleIdx = -1;
+      let bestVisibleDist = Infinity;
+      let lastAboveIdx = -1;
+
+      for (let i = 0; i < total; i += 1) {
+        const el = this._items[i].element;
+        if (!el || !el.isConnected) continue;
+        const rect = el.getBoundingClientRect();
+
+        if (rect.top <= anchorY) {
+          lastAboveIdx = i;
+        }
+
+        const isVisible = rect.bottom >= viewRect.top + 8 && rect.top <= viewRect.bottom - 8;
+        if (isVisible) {
+          const midY = rect.top + Math.min(rect.height, 120) * 0.5;
+          const dist = Math.abs(midY - anchorY);
+          if (dist < bestVisibleDist) {
+            bestVisibleDist = dist;
+            bestVisibleIdx = i;
+          }
+        }
+      }
+
+      let nextIdx = 0;
+      if (lastAboveIdx >= 0) {
+        nextIdx = bestVisibleIdx >= 0 && bestVisibleDist < viewRect.height * 0.28
+          ? bestVisibleIdx
+          : lastAboveIdx;
+      } else if (bestVisibleIdx >= 0) {
+        nextIdx = bestVisibleIdx;
+      }
+
+      this._applyActiveIndex(nextIdx, forceSync);
+    }
+
+    /**
+     * 增量切换高亮 class（仅改动新旧两项，零整表重绘）
+     * @param {number} nextIdx
+     * @param {boolean} force
+     */
+    _applyActiveIndex(nextIdx, force) {
+      const total = this._items.length;
+      if (total === 0) return;
+      const clamped = Math.min(total - 1, Math.max(0, nextIdx));
+      if (!force && clamped === this._activeIndex) return;
+
+      const prevIdx = this._activeIndex;
+      this._activeIndex = clamped;
+
+      const listEl = this._els.list;
+      if (listEl) {
+        if (prevIdx >= 0 && listEl.children[prevIdx]) {
+          listEl.children[prevIdx].classList.remove('ghb-nav-active');
+        }
+        if (listEl.children[clamped]) {
+          listEl.children[clamped].classList.add('ghb-nav-active');
+        }
+      }
+
+      const dotCount = this._railMap.length;
+      if (dotCount > 0) {
+        const activeDotIdx =
+          total <= 1 ? 0 : Math.round((clamped / (total - 1)) * (dotCount - 1));
+        for (let i = 0; i < dotCount; i += 1) {
+          this._railMap[i].classList.toggle('ghb-nav-active', i === activeDotIdx);
+        }
+      }
+
+      if (this._els.pos) {
+        this._els.pos.textContent = `${formatOrder(clamped)} / ${formatOrder(total - 1)}`;
+      }
+
+      if (this._expanded && this._editingIndex < 0) {
+        this._ensureActiveItemVisibleInCard();
+      }
+    }
+
+    /**
+     * 展开态下，若当前高亮条目超出目录列表视野则轻柔滚入
+     */
+    _ensureActiveItemVisibleInCard() {
+      const listEl = this._els.list;
+      if (!listEl || this._activeIndex < 0) return;
+      const activeItem = listEl.children[this._activeIndex];
+      if (!(activeItem instanceof HTMLElement)) return;
+
+      const itemTop = activeItem.offsetTop;
+      const itemBottom = itemTop + activeItem.offsetHeight;
+      const viewTop = listEl.scrollTop;
+      const viewBottom = viewTop + listEl.clientHeight;
+
+      if (itemTop < viewTop + 6) {
+        listEl.scrollTop = Math.max(0, itemTop - 8);
+      } else if (itemBottom > viewBottom - 6) {
+        listEl.scrollTop = Math.max(0, itemBottom - listEl.clientHeight + 8);
+      }
+    }
+
+    /**
+     * 一键平滑跳转到指定提问，并叠加 1.2s 柔和淡光边框闪动提示
+     * @param {number} idx
+     */
+    _jumpToIndex(idx) {
+      const item = this._items[idx];
+      if (!item || !item.element || !item.element.isConnected) {
+        this._scanNow(true);
+        return;
+      }
+
+      this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
+      this._applyActiveIndex(idx, true);
+
+      try {
+        item.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (_err) {
+        item.element.scrollIntoView();
+      }
+
+      this._triggerJumpFlash(item.targetEl && item.targetEl.isConnected ? item.targetEl : item.element);
+    }
+
+    /**
+     * 给目标提问卡片叠加一次柔和的 1.2s 淡光边框闪动提示
+     * @param {HTMLElement} targetEl
+     */
+    _triggerJumpFlash(targetEl) {
+      if (!(targetEl instanceof HTMLElement)) return;
+
+      const prevTimer = this._flashCleanupMap.get(targetEl);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+      }
+
+      targetEl.classList.remove('ghb-nav-jump-flash');
+      void targetEl.offsetWidth;
+      targetEl.classList.add('ghb-nav-jump-flash');
+
+      const timer = setTimeout(() => {
+        targetEl.classList.remove('ghb-nav-jump-flash');
+        this._flashCleanupMap.delete(targetEl);
+      }, JUMP_FLASH_MS + 80);
+
+      this._flashCleanupMap.set(targetEl, timer);
+    }
+
+    /**
+     * 底部快捷栏：回到顶部 / 回到底部
+     * @param {'top' | 'bottom'} edge
+     */
+    _scrollToEdge(edge) {
+      const scroller = this._findScrollContainer();
+
+      if (edge === 'top') {
+        this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
+        this._applyActiveIndex(0, true);
+        if (scroller) {
+          scroller.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (this._items[0] && this._items[0].element.isConnected) {
+          this._items[0].element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          global.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      const lastIdx = Math.max(0, this._items.length - 1);
+      this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
+      this._applyActiveIndex(lastIdx, true);
+
+      if (scroller) {
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+      } else {
+        const responses = document.querySelectorAll('model-response, [data-message-author-role="model"]');
+        const lastResponse = responses.length > 0 ? responses[responses.length - 1] : null;
+        const tailEl = lastResponse || (this._items[lastIdx] && this._items[lastIdx].element);
+        if (tailEl && tailEl.isConnected) {
+          tailEl.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        } else {
+          global.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+        }
+      }
+    }
+  }
+
+  GHB.ChatNav = ChatNav;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

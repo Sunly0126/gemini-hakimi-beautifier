@@ -23,6 +23,7 @@
   const ThemeEngine = GHB.ThemeEngine;
   const EffectsEngine = GHB.EffectsEngine;
   const PetEngine = GHB.PetEngine;
+  const ChatNav = GHB.ChatNav;
   const PanelUI = GHB.PanelUI;
 
   let currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
@@ -31,21 +32,29 @@
   let pendingWallpaperSaves = 0;
   let wallpaperLoaded = false;
   let wallpaperLoadingPromise = null;
+  let customPets = [];
+  let customPetsLoaded = false;
+  let customPetsLoadingPromise = null;
+  let pendingCustomPetsSaves = 0;
   let panelUI = null;
 
   const themeEngine = new ThemeEngine();
   const effectsEngine = new EffectsEngine();
   const petEngine = new PetEngine();
+  const chatNav = ChatNav ? new ChatNav() : null;
   const domLocator = new DomLocator();
 
   /**
-   * 统一将配置应用到主题引擎、局部氛围微效引擎与桌宠引擎
+   * 统一将配置应用到主题引擎、局部氛围微效引擎、桌宠引擎与右侧对话导航
    * @param {ReturnType<typeof Config.normalizeConfig>} config
    */
   function applyAllEngines(config) {
     themeEngine.apply(config);
     effectsEngine.apply(config);
     petEngine.apply(config);
+    if (chatNav) {
+      chatNav.apply(config);
+    }
   }
 
   /**
@@ -83,6 +92,114 @@
   }
 
   /**
+   * 按需异步读取独立存储的自定义桌宠列表（ghb_custom_pets），默认 Gemini 娘首屏零 I/O
+   */
+  function ensureCustomPetsLoaded() {
+    if (customPetsLoaded) {
+      return Promise.resolve(customPets);
+    }
+    if (customPetsLoadingPromise) {
+      return customPetsLoadingPromise;
+    }
+
+    customPetsLoadingPromise = Storage.loadCustomPets()
+      .then((list) => {
+        customPetsLoaded = true;
+        customPets = Array.isArray(list) ? list : [];
+        petEngine.setCustomPets(customPets);
+        if (panelUI && typeof panelUI.setCustomPets === 'function') {
+          panelUI.setCustomPets(customPets);
+        }
+        return customPets;
+      })
+      .catch((err) => {
+        console.warn('[GHB] 异步读取自定义桌宠失败:', err);
+        customPetsLoaded = true;
+        petEngine.setCustomPets([]);
+        return [];
+      })
+      .finally(() => {
+        customPetsLoadingPromise = null;
+      });
+
+    return customPetsLoadingPromise;
+  }
+
+  /**
+   * 新增或覆盖保存单个自定义桌宠（独立写入 ghb_custom_pets）
+   * @param {object} petRecord
+   */
+  async function handleSaveCustomPet(petRecord) {
+    pendingCustomPetsSaves += 1;
+    try {
+      const nextList = await Storage.saveCustomPet(petRecord);
+      customPetsLoaded = true;
+      customPets = nextList;
+      petEngine.setCustomPets(customPets);
+      if (panelUI && typeof panelUI.setCustomPets === 'function') {
+        panelUI.setCustomPets(customPets);
+      }
+      return nextList;
+    } finally {
+      setTimeout(() => {
+        pendingCustomPetsSaves = Math.max(0, pendingCustomPetsSaves - 1);
+      }, 60);
+    }
+  }
+
+  /**
+   * 局部更新单个自定义角色属性（如像素锐化、手动行列调整）
+   * @param {string} petId
+   * @param {(item: any) => any} mutator
+   */
+  async function handleUpdateCustomPet(petId, mutator) {
+    pendingCustomPetsSaves += 1;
+    try {
+      const nextList = await Storage.updateCustomPet(petId, mutator);
+      customPetsLoaded = true;
+      customPets = nextList;
+      petEngine.setCustomPets(customPets);
+      if (panelUI && typeof panelUI.setCustomPets === 'function') {
+        panelUI.setCustomPets(customPets);
+      }
+      return nextList;
+    } finally {
+      setTimeout(() => {
+        pendingCustomPetsSaves = Math.max(0, pendingCustomPetsSaves - 1);
+      }, 60);
+    }
+  }
+
+  /**
+   * 删除单个自定义桌宠（若正在使用该角色，自动切回默认 Gemini 娘）
+   * @param {string} petId
+   */
+  async function handleDeleteCustomPet(petId) {
+    pendingCustomPetsSaves += 1;
+    try {
+      const nextList = await Storage.deleteCustomPet(petId);
+      customPetsLoaded = true;
+      customPets = nextList;
+      petEngine.setCustomPets(customPets);
+
+      if (currentConfig.pet.activePetId === petId) {
+        const draft = Config.deepClone(currentConfig);
+        draft.pet.activePetId = Config.BUILTIN_PET_ID;
+        draft.pet.activePetSource = 'builtin_webm';
+        handleLocalConfigChange(draft, { persistImmediate: true });
+      }
+      if (panelUI && typeof panelUI.setCustomPets === 'function') {
+        panelUI.setCustomPets(customPets);
+      }
+      return nextList;
+    } finally {
+      setTimeout(() => {
+        pendingCustomPetsSaves = Math.max(0, pendingCustomPetsSaves - 1);
+      }, 60);
+    }
+  }
+
+  /**
    * 持久化轻量配置到 ghb_config（绝不写入 imageDataUrl 大字符串）
    * @param {ReturnType<typeof Config.normalizeConfig>} nextConfig
    * @param {{ persistImmediate?: boolean }} [options]
@@ -102,11 +219,21 @@
     // 若用户刚切换到壁纸模式且壁纸尚未从 ghb_wallpaper 读入内存，立即按需异步淡入
     if (
       currentConfig.enabled &&
-      currentConfig.background.mode === 'image' &&
+      (currentConfig.background.mode === 'image' || currentConfig.background.mode === 'floating_cards') &&
       currentConfig.background.hasWallpaper &&
       !currentConfig.background.imageDataUrl
     ) {
       ensureWallpaperLoaded();
+    }
+
+    // 若用户切换到自定义角色且尚未读取 ghb_custom_pets，立即按需异步加载
+    if (
+      currentConfig.enabled &&
+      currentConfig.pet.enabled &&
+      currentConfig.pet.activePetId !== Config.BUILTIN_PET_ID &&
+      !customPetsLoaded
+    ) {
+      ensureCustomPetsLoaded();
     }
 
     const doSave = async (snapshot) => {
@@ -193,10 +320,16 @@
 
     panelUI = new PanelUI({
       initialConfig: currentConfig,
+      initialCustomPets: customPets,
       onConfigChange: handleLocalConfigChange,
       onWallpaperChange: handleWallpaperChange,
       onNeedWallpaper: ensureWallpaperLoaded,
+      onNeedCustomPets: ensureCustomPetsLoaded,
+      onSaveCustomPet: handleSaveCustomPet,
+      onUpdateCustomPet: handleUpdateCustomPet,
+      onDeleteCustomPet: handleDeleteCustomPet,
       onPreviewPetAction: (actionId) => petEngine.previewAction(actionId),
+      onNeedBuiltinProbe: () => petEngine.probeBuiltinWebm(),
       onReset: handleResetConfig
     });
     panelUI.mount();
@@ -235,6 +368,15 @@
       ensureWallpaperLoaded();
     }
 
+    if (
+      currentConfig.enabled &&
+      currentConfig.pet.enabled &&
+      currentConfig.pet.activePetId !== Config.BUILTIN_PET_ID &&
+      !customPetsLoaded
+    ) {
+      ensureCustomPetsLoaded();
+    }
+
     if (panelUI) {
       panelUI.setConfig(currentConfig);
     }
@@ -258,6 +400,21 @@
     themeEngine.setWallpaper(wp.dataUrl);
     if (panelUI) {
       panelUI.setConfig(currentConfig);
+    }
+  });
+
+  /**
+   * 监听来自其他标签页的自定义桌宠列表变更（ghb_custom_pets）
+   */
+  Storage.onCustomPetsChange((nextPets) => {
+    if (pendingCustomPetsSaves > 0) {
+      return;
+    }
+    customPetsLoaded = true;
+    customPets = Array.isArray(nextPets) ? nextPets : [];
+    petEngine.setCustomPets(customPets);
+    if (panelUI && typeof panelUI.setCustomPets === 'function') {
+      panelUI.setCustomPets(customPets);
     }
   });
 
@@ -305,6 +462,9 @@
     themeEngine.init();
     effectsEngine.init();
     petEngine.init();
+    if (chatNav) {
+      chatNav.init();
+    }
 
     // 鼠标沿输入框上沿慢拖桌宠后，同步持久化水平微调偏移并刷新面板滑块
     petEngine.setOffsetXChangeHandler((nextOffsetX) => {
@@ -334,6 +494,9 @@
       themeEngine.setInteractionState(state);
       effectsEngine.setInteractionState(state);
       petEngine.setInteractionState(state);
+      if (chatNav) {
+        chatNav.setInteractionState(state);
+      }
       if (panelUI) {
         panelUI.setLocatorStatus({ state });
       }
@@ -354,10 +517,19 @@
     // 仅当当前模式真正需要壁纸时才异步读取 ghb_wallpaper 并淡入渲染
     if (
       currentConfig.enabled &&
-      currentConfig.background.mode === 'image' &&
+      (currentConfig.background.mode === 'image' || currentConfig.background.mode === 'floating_cards') &&
       currentConfig.background.hasWallpaper
     ) {
       ensureWallpaperLoaded();
+    }
+
+    // 仅当当前选中的是自定义桌宠时才按需异步读取 ghb_custom_pets，默认 Gemini 娘首屏零额外存储 I/O
+    if (
+      currentConfig.enabled &&
+      currentConfig.pet.enabled &&
+      currentConfig.pet.activePetId !== Config.BUILTIN_PET_ID
+    ) {
+      ensureCustomPetsLoaded();
     }
 
     if (document.readyState === 'loading') {
@@ -371,6 +543,7 @@
       themeEngine,
       effectsEngine,
       petEngine,
+      chatNav,
       domLocator,
       getPanelUI: () => panelUI,
       getConfig: () => Config.deepClone(currentConfig)

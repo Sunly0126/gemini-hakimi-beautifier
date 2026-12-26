@@ -133,9 +133,21 @@
         this._animMap.set(animList[i].id, animList[i]);
       }
 
+      // 阶段 4：多源自定义角色渲染器（codex_sprite 精灵图 & custom_media PNG/GIF）
+      this._spriteRenderer = GHB.PetSpriteRenderer ? new GHB.PetSpriteRenderer() : null;
+      this._customPets = [];
+      this._customPetsLoaded = false;
+      this._activeCustomPet = null;
+      this._activeSource = 'builtin_webm'; // 'builtin_webm' | 'codex_sprite' | 'custom_media' | 'pending_custom'
+
       // 高频动作内存 Blob ObjectURL 缓存（actionId -> objectUrl）
       this._blobCache = new Map();
       this._blobFetching = new Set();
+
+      // 内置 WebM 素材可用性（null=未探测，true=可用，false=未安装；仅探测一次）
+      this._builtinWebmAvailable = null;
+      this._builtinProbePromise = null;
+      this._builtinAvailabilityListeners = [];
       this._preloadScheduled = false;
       this._preloadTimer = null;
       this._preloadIdleId = null;
@@ -194,6 +206,82 @@
     /**
      * 销毁引擎、卸载全部媒体资源并释放 Blob ObjectURL 内存
      */
+    /**
+     * 查询内置 WebM 素材可用性（null=尚未探测，true=可用，false=未安装）
+     * @returns {boolean | null}
+     */
+    getBuiltinWebmAvailability() {
+      return this._builtinWebmAvailable;
+    }
+
+    /**
+     * 订阅内置素材探测结果（已有结果时立即回调一次）
+     * @param {(available: boolean) => void} listener
+     */
+    onBuiltinWebmAvailability(listener) {
+      if (typeof listener !== 'function') return;
+      this._builtinAvailabilityListeners.push(listener);
+      if (this._builtinWebmAvailable !== null) {
+        try {
+          listener(this._builtinWebmAvailable);
+        } catch (_err) {
+          // 忽略监听器异常
+        }
+      }
+    }
+
+    /**
+     * 全局仅一次的轻量探测：优先 HEAD，不支持则回退 GET 并立即中止读取
+     * @returns {Promise<boolean>}
+     */
+    probeBuiltinWebm() {
+      if (this._builtinWebmAvailable !== null) {
+        return Promise.resolve(this._builtinWebmAvailable);
+      }
+      if (this._builtinProbePromise) {
+        return this._builtinProbePromise;
+      }
+      const url = resolveAssetUrl('assets/pet/webm/idle.webm');
+      const run = async () => {
+        if (typeof fetch !== 'function') return true;
+        try {
+          const head = await fetch(url, { method: 'HEAD' });
+          if (head.ok) return true;
+          if (head.status !== 405 && head.status !== 501) return false;
+        } catch (_err) {
+          // HEAD 不支持或资源缺失，继续尝试一次 GET
+        }
+        try {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const res = await fetch(url, ctrl ? { method: 'GET', signal: ctrl.signal } : { method: 'GET' });
+          if (ctrl) ctrl.abort();
+          return Boolean(res.ok);
+        } catch (_err) {
+          return false;
+        }
+      };
+      this._builtinProbePromise = run().then((ok) => {
+        this._builtinWebmAvailable = ok;
+        if (!ok) {
+          this._cancelPreloadSchedule();
+          this._revokeAllBlobUrls();
+          if (this._activeSource === 'builtin_webm') {
+            this._pauseAllMedia();
+            this._updatePosition();
+          }
+        }
+        for (let i = 0; i < this._builtinAvailabilityListeners.length; i += 1) {
+          try {
+            this._builtinAvailabilityListeners[i](ok);
+          } catch (_err) {
+            // 忽略监听器异常
+          }
+        }
+        return ok;
+      });
+      return this._builtinProbePromise;
+    }
+
     destroy() {
       this._cancelPreloadSchedule();
       this._unmountStage();
@@ -216,12 +304,160 @@
     }
 
     /**
+     * 注入按需异步加载的自定义宠物列表（来自独立存储键 ghb_custom_pets）
+     * @param {Array<any>} pets
+     */
+    setCustomPets(pets) {
+      this._customPets = Array.isArray(pets) ? pets : [];
+      this._customPetsLoaded = true;
+
+      if (!this._isFeatureEnabled() || document.visibilityState === 'hidden') {
+        this._resolveActivePet();
+        return;
+      }
+
+      const prevSource = this._activeSource;
+      const prevCustomId = this._activeCustomPet ? this._activeCustomPet.id : '';
+      this._ensureMounted();
+      this._syncActiveRenderer();
+      this._syncVisualAttrs();
+      this._syncPlaybackRate();
+      this._updatePosition();
+
+      const nextCustomId = this._activeCustomPet ? this._activeCustomPet.id : '';
+      if (prevSource !== this._activeSource || prevCustomId !== nextCustomId) {
+        this._interruptTransient();
+        this._syncPlaybackForCurrentState(true);
+      }
+    }
+
+    /**
+     * 判断当前是否处于自定义宠物模式（codex_sprite / custom_media）
+     */
+    _isCustomMode() {
+      return (
+        (this._activeSource === 'codex_sprite' || this._activeSource === 'custom_media') &&
+        Boolean(this._activeCustomPet && this._spriteRenderer)
+      );
+    }
+
+    /**
+     * 根据当前配置 activePetId 与已加载的 _customPets 解析真实渲染源
+     */
+    _resolveActivePet() {
+      const builtinId = (Config && Config.BUILTIN_PET_ID) || 'builtin_gemini';
+      const activeId = (this._petConfig && this._petConfig.activePetId) || builtinId;
+
+      if (activeId === builtinId) {
+        this._activeCustomPet = null;
+        this._activeSource = 'builtin_webm';
+        return;
+      }
+
+      const found = this._customPets.find((item) => item && item.id === activeId) || null;
+      if (found && this._spriteRenderer) {
+        this._activeCustomPet = found;
+        this._activeSource = found.source;
+        return;
+      }
+
+      if (!this._customPetsLoaded) {
+        this._activeCustomPet = null;
+        this._activeSource = 'pending_custom';
+        return;
+      }
+
+      this._activeCustomPet = null;
+      this._activeSource = 'builtin_webm';
+    }
+
+    /**
+     * 切换并同步当前舞台对应的渲染器（builtin_webm / codex_sprite / custom_media）
+     */
+    _syncActiveRenderer() {
+      this._resolveActivePet();
+      if (!this._stageEl || !this._bounceLayerEl) return;
+
+      this._stageEl.setAttribute('data-ghb-pet-source', this._activeSource);
+
+      if (this._activeSource === 'pending_custom') {
+        this._stageEl.classList.add('ghb-pet-mode-custom');
+        this._pauseWebmVideosOnly();
+        if (this._spriteRenderer) {
+          this._spriteRenderer.stop();
+        }
+        return;
+      }
+
+      if (this._isCustomMode()) {
+        this._stageEl.classList.add('ghb-pet-mode-custom');
+        this._pauseWebmVideosOnly();
+        this._spriteRenderer.mount(this._bounceLayerEl);
+        this._spriteRenderer.setPet(this._activeCustomPet, this._getPlaybackRate());
+        if (this._hitboxEl) {
+          this._hitboxEl.setAttribute(
+            'aria-label',
+            `${this._activeCustomPet.name || '自定义桌宠'}，点击互动，左右拖动可沿输入框上沿微调位置`
+          );
+        }
+        return;
+      }
+
+      // 默认内置 Gemini 娘（builtin_webm）：100% 完整走原双缓冲 WebM 管线
+      this._stageEl.classList.remove('ghb-pet-mode-custom');
+      if (this._spriteRenderer) {
+        this._spriteRenderer.stop();
+      }
+      if (this._hitboxEl) {
+        this._hitboxEl.setAttribute(
+          'aria-label',
+          'Gemini 娘桌宠，点击互动，左右拖动可沿输入框上沿微调位置'
+        );
+      }
+    }
+
+    /**
+     * 仅暂停 WebM 视频槽位（切至自定义角色时释放解码占用，不销毁槽位便于秒切回默认 Gemini 娘）
+     */
+    _pauseWebmVideosOnly() {
+      for (let i = 0; i < this._slots.length; i += 1) {
+        const video = this._slots[i];
+        if (video) {
+          try {
+            video.pause();
+          } catch (_err) {
+            // 忽略暂停异常
+          }
+        }
+      }
+    }
+
+    /**
+     * 获取当前角色对应的舞台宽高比与居中热区占宽比
+     * - builtin_webm：严格保持 16:9 与 36% 居中窄热区（与原版 100% 一致）
+     * - codex_sprite / custom_media：按单帧/原图真实宽高比紧凑贴合，热区占 82%
+     */
+    _getStageGeometry() {
+      if (this._isCustomMode() && this._spriteRenderer) {
+        return {
+          aspectRatio: this._spriteRenderer.getAspectRatio(),
+          hitboxRatio: 0.82
+        };
+      }
+      return {
+        aspectRatio: ASPECT_RATIO,
+        hitboxRatio: HITBOX_WIDTH_RATIO
+      };
+    }
+
+    /**
      * 应用最新配置（实时生效）
      * @param {ReturnType<typeof Config.normalizeConfig>} config
      */
     apply(config) {
       const normalized = Config.normalizeConfig(config);
       const prevDnd = this._petConfig ? this._petConfig.doNotDisturb : false;
+      const prevActiveId = this._petConfig ? this._petConfig.activePetId : '';
 
       this._masterEnabled = Boolean(normalized.enabled);
       this._petConfig = normalized.pet;
@@ -233,18 +469,33 @@
       }
 
       if (document.visibilityState === 'hidden') {
+        this._resolveActivePet();
         this._pauseAllMedia();
         return;
       }
 
       const wasMounted = Boolean(this._stageEl && this._stageEl.isConnected);
+      const prevSource = this._activeSource;
       this._ensureMounted();
+      this._syncActiveRenderer();
       this._syncVisualAttrs();
       this._syncPlaybackRate();
       this._updatePosition();
-      this._scheduleHotPreload();
+      if (this._activeSource === 'builtin_webm') {
+        if (this._builtinWebmAvailable === null) {
+          this.probeBuiltinWebm();
+        } else if (this._builtinWebmAvailable) {
+          this._scheduleHotPreload();
+        }
+      }
 
-      if (!wasMounted) {
+      const petChanged =
+        prevActiveId !== this._petConfig.activePetId || prevSource !== this._activeSource;
+
+      if (!wasMounted || petChanged) {
+        if (petChanged) {
+          this._interruptTransient();
+        }
         this._syncPlaybackForCurrentState(true);
       } else {
         if (this._petConfig.doNotDisturb && !prevDnd) {
@@ -286,10 +537,13 @@
 
       const wasMounted = Boolean(this._stageEl && this._stageEl.isConnected);
       this._ensureMounted();
+      this._syncActiveRenderer();
       this._syncVisualAttrs();
       this._syncPlaybackRate();
       this._updatePosition();
-      this._scheduleHotPreload();
+      if (this._activeSource === 'builtin_webm') {
+        this._scheduleHotPreload();
+      }
 
       if (!wasMounted) {
         this._syncPlaybackForCurrentState(true);
@@ -325,19 +579,24 @@
         return;
       }
 
-      // 高优先级 2：进入 delivered —— 立即打断并播放 work_success 庆祝
+      // 高优先级 2：进入 delivered —— 立即打断并播放庆祝动画
       if (valid === 'delivered' && prevState !== 'delivered') {
         this._interruptTransient();
         this._overrideMode = 'delivered';
         if (this._stageEl) {
           this._stageEl.setAttribute('data-ghb-pet-state', 'delivered');
         }
-        this._playOneShot('work_success', () => {
+        const finishDelivered = () => {
           if (this._overrideMode === 'delivered') {
             this._overrideMode = '';
           }
           this._syncPlaybackForCurrentState(false);
-        });
+        };
+        if (this._isCustomMode()) {
+          this._spriteRenderer.setState('delivered', finishDelivered);
+        } else if (this._activeSource === 'builtin_webm') {
+          this._playOneShot('work_success', finishDelivered);
+        }
         return;
       }
 
@@ -423,7 +682,7 @@
     }
 
     /**
-     * 将当前倍速实时同步到 A/B 两个 <video> 槽位
+     * 将当前倍速实时同步到 A/B 两个 <video> 槽位与自定义精灵图渲染器
      */
     _syncPlaybackRate() {
       const rate = this._getPlaybackRate();
@@ -433,6 +692,9 @@
           video.defaultPlaybackRate = rate;
           video.playbackRate = rate;
         }
+      }
+      if (this._spriteRenderer) {
+        this._spriteRenderer.setPlaybackRate(rate);
       }
     }
 
@@ -479,7 +741,11 @@
      * @param {number} index
      */
     _warmHotActionsSequentially(index) {
-      if (!this._isFeatureEnabled() || index >= HOT_PRELOAD_ACTIONS.length) {
+      if (
+        !this._isFeatureEnabled() ||
+        this._builtinWebmAvailable === false ||
+        index >= HOT_PRELOAD_ACTIONS.length
+      ) {
         return;
       }
       const actionId = HOT_PRELOAD_ACTIONS[index];
@@ -503,9 +769,14 @@
       if (!anim || typeof fetch !== 'function' || typeof URL === 'undefined') {
         return;
       }
+      if (this._builtinWebmAvailable === false) return;
 
       this._blobFetching.add(actionId);
       try {
+        if (this._builtinWebmAvailable === null) {
+          const ok = await this.probeBuiltinWebm();
+          if (!ok) return;
+        }
         const res = await fetch(resolveAssetUrl(`assets/pet/webm/${anim.file}`));
         if (!res.ok) return;
         const blob = await res.blob();
@@ -549,7 +820,7 @@
         return cached;
       }
       // 顺手后台缓存本次播过的动作，下次切换即刻热命中
-      if (this._isFeatureEnabled()) {
+      if (this._isFeatureEnabled() && this._builtinWebmAvailable !== false) {
         this._cacheActionBlob(anim.id);
       }
       return resolveAssetUrl(`assets/pet/webm/${anim.file}`);
@@ -584,10 +855,13 @@
       }
 
       this._ensureMounted();
+      this._syncActiveRenderer();
       this._syncVisualAttrs();
       this._syncPlaybackRate();
       this._updatePosition();
-      this._scheduleHotPreload();
+      if (this._activeSource === 'builtin_webm') {
+        this._scheduleHotPreload();
+      }
       this._resumeMedia();
     }
 
@@ -686,13 +960,17 @@
     }
 
     /**
-     * 暂停全部视频、音效与定时器（后台省电）
+     * 暂停全部视频、自定义精灵图循环、音效与定时器（后台省电）
      */
     _pauseAllMedia() {
       this._clearAmbientTimer();
       this._clearThinkCycleTimer();
       this._clearOneShotFallbackTimer();
       this._stopSound();
+
+      if (this._spriteRenderer) {
+        this._spriteRenderer.pause();
+      }
 
       for (let i = 0; i < this._slots.length; i += 1) {
         const video = this._slots[i];
@@ -711,6 +989,15 @@
      */
     _resumeMedia() {
       if (!this._stageEl || !this._stageEl.isConnected) return;
+
+      if (this._activeSource === 'pending_custom') return;
+
+      if (this._isCustomMode()) {
+        this._syncPlaybackRate();
+        this._spriteRenderer.resume();
+        this._syncPlaybackForCurrentState(false);
+        return;
+      }
 
       const activeVideo = this._slots[this._activeSlot];
       if (
@@ -750,6 +1037,10 @@
       this._dragState = null;
       this._overrideMode = '';
       this._currentAction = '';
+
+      if (this._spriteRenderer) {
+        this._spriteRenderer.unmount();
+      }
 
       for (let i = 0; i < this._slots.length; i += 1) {
         this._cleanupSlotListeners(i);
@@ -802,23 +1093,39 @@
     }
 
     /**
-     * 同步 16:9 高度基准尺寸与水平镜像属性
+     * 同步舞台高度基准尺寸、动态宽高比、交互热区与水平镜像属性
      */
     _syncVisualAttrs() {
       if (!this._stageEl) return;
+      const { aspectRatio, hitboxRatio } = this._getStageGeometry();
       const heightPx = clamp(Number(this._petConfig.sizePx) || 175, 100, 280);
-      const widthPx = Math.round(heightPx * ASPECT_RATIO);
+      const widthPx = Math.round(heightPx * aspectRatio);
       this._stageEl.style.height = `${heightPx}px`;
       this._stageEl.style.width = `${widthPx}px`;
+      this._stageEl.style.aspectRatio = String(aspectRatio);
       this._stageEl.setAttribute('data-ghb-pet-flip', this._petConfig.flipX ? '1' : '0');
+      if (this._hitboxEl) {
+        this._hitboxEl.style.width = `${Math.round(hitboxRatio * 100)}%`;
+      }
     }
 
     /**
-     * 精准跟随输入框正上沿定位（以 16:9 高度基准 + 居中 36% 角色核心对齐停靠，绝不因左右留白偏远）
+     * 精准跟随输入框正上沿定位（兼容 16:9 内置角色与紧凑自定义精灵图/PNG·GIF）
      * @param {number} [overrideOffsetX]
      */
     _updatePosition(overrideOffsetX) {
       if (!this._stageEl) return;
+
+      if (this._activeSource === 'pending_custom') {
+        this._stageEl.style.display = 'none';
+        return;
+      }
+
+      // 内置 WebM 素材未安装：隐藏整个舞台，避免空白占位
+      if (this._activeSource === 'builtin_webm' && this._builtinWebmAvailable === false) {
+        this._stageEl.style.display = 'none';
+        return;
+      }
 
       const rect = this._inputRect;
       if (!rect || rect.width < 120 || rect.height < 36) {
@@ -826,9 +1133,10 @@
         return;
       }
 
+      const { aspectRatio, hitboxRatio } = this._getStageGeometry();
       const heightPx = clamp(Number(this._petConfig.sizePx) || 175, 100, 280);
-      const widthPx = Math.round(heightPx * ASPECT_RATIO);
-      const coreW = widthPx * HITBOX_WIDTH_RATIO;
+      const widthPx = Math.round(heightPx * aspectRatio);
+      const coreW = widthPx * hitboxRatio;
       const transparentPadX = (widthPx - coreW) / 2;
 
       const vw = global.innerWidth || 1280;
@@ -870,17 +1178,24 @@
     }
 
     /**
-     * 按当前状态（aiState 与 overrideMode）同步播放目标动作
+     * 按当前状态（aiState 与 overrideMode）同步播放目标动作（三源统一调度）
      * @param {boolean} force
      */
     _syncPlaybackForCurrentState(force) {
       if (!this._stageEl || !this._stageEl.isConnected || document.visibilityState === 'hidden') {
         return;
       }
+      if (this._activeSource === 'pending_custom') {
+        return;
+      }
 
       if (this._overrideMode === 'drag') {
         this._stageEl.setAttribute('data-ghb-pet-state', 'drag');
-        this._playAction('drag', { loop: true, force });
+        if (this._isCustomMode()) {
+          this._spriteRenderer.setState('drag');
+        } else {
+          this._playAction('drag', { loop: true, force });
+        }
         return;
       }
 
@@ -893,25 +1208,40 @@
         this._clearAmbientTimer();
         this._clearThinkCycleTimer();
         this._stageEl.setAttribute('data-ghb-pet-state', 'typing');
-        const typingAction = this._animMap.has('work_wait') ? 'work_wait' : 'idle';
-        this._playAction(typingAction, { loop: true, force });
+        if (this._isCustomMode()) {
+          this._spriteRenderer.setState('typing');
+        } else {
+          const typingAction = this._animMap.has('work_wait') ? 'work_wait' : 'idle';
+          this._playAction(typingAction, { loop: true, force });
+        }
         return;
       }
 
       this._clearThinkCycleTimer();
       this._stageEl.setAttribute('data-ghb-pet-state', 'idle');
-      this._playAction('idle', { loop: true, force });
+      if (this._isCustomMode()) {
+        this._spriteRenderer.setState('idle');
+      } else {
+        this._playAction('idle', { loop: true, force });
+      }
       this._scheduleNextAmbientIfEligible();
     }
 
     /**
-     * 启动 AI 思考态动作序列：立即切入 work_think，长思考时轮播 work_tool -> work_result -> work_think
+     * 启动 AI 思考态动作序列：
+     * - builtin_webm：work_think -> work_tool -> work_result 轮播
+     * - codex_sprite：第 7 行 running 与第 8 行 review 柔和轮播
+     * - custom_media：思考替换图（或主图）+ 轻柔思考悬浮动画
      */
     _startThinkingSequence() {
       this._clearAmbientTimer();
       this._clearThinkCycleTimer();
       if (this._stageEl) {
         this._stageEl.setAttribute('data-ghb-pet-state', 'thinking');
+      }
+      if (this._isCustomMode()) {
+        this._spriteRenderer.setState('thinking');
+        return;
       }
       const thinkAction = this._animMap.has('work_think') ? 'work_think' : 'idle';
       this._playAction(thinkAction, { loop: true, force: false });
@@ -988,6 +1318,21 @@
           return;
         }
 
+        if (this._isCustomMode()) {
+          if (this._activeSource !== 'codex_sprite') return;
+          this._overrideMode = 'ambient';
+          if (this._stageEl) {
+            this._stageEl.setAttribute('data-ghb-pet-state', 'ambient');
+          }
+          this._spriteRenderer.setState('ambient', () => {
+            if (this._overrideMode === 'ambient') {
+              this._overrideMode = '';
+            }
+            this._syncPlaybackForCurrentState(false);
+          });
+          return;
+        }
+
         const available = AMBIENT_POOL.filter((id) => this._animMap.has(id));
         const picked = pickRandomAvoidRepeat(available, this._lastAmbientAction);
         if (!picked) return;
@@ -1056,6 +1401,16 @@
     _playAction(actionId, options = {}) {
       if (!this._stageEl || !this._stageEl.isConnected) return;
       if (document.visibilityState === 'hidden') return;
+      if (this._builtinWebmAvailable === false) return;
+      if (this._builtinWebmAvailable === null) {
+        // 首次播放前先完成一次性素材探测，通过后再重放本次请求
+        this.probeBuiltinWebm().then((ok) => {
+          if (ok && this._stageEl && this._stageEl.isConnected && this._isFeatureEnabled()) {
+            this._playAction(actionId, options);
+          }
+        });
+        return;
+      }
 
       const anim = this._animMap.get(actionId) || this._animMap.get('idle');
       if (!anim) return;
@@ -1271,11 +1626,26 @@
     }
 
     /**
-     * 高优先级左键点击摸头互动：0ms Q 弹微缩放 + 立刻打断当前动作播放随机情绪动画 + 可选温和萌音
+     * 高优先级左键点击摸头互动：0ms Q 弹微缩放 + 立刻打断当前动作播放互动动画 + 可选温和萌音
      */
     _triggerClickInteraction() {
       this._triggerTapBounce();
       this._interruptTransient();
+
+      if (this._isCustomMode()) {
+        this._overrideMode = 'click';
+        if (this._stageEl) {
+          this._stageEl.setAttribute('data-ghb-pet-state', 'click');
+        }
+        this._playSoundFor('click_happy');
+        this._spriteRenderer.setState('click', () => {
+          if (this._overrideMode === 'click') {
+            this._overrideMode = '';
+          }
+          this._syncPlaybackForCurrentState(false);
+        });
+        return;
+      }
 
       const available = CLICK_POOL.filter((id) => this._animMap.has(id));
       const picked = pickRandomAvoidRepeat(available, this._lastClickAction) || 'idle';
@@ -1335,7 +1705,9 @@
           this._stageEl.classList.add('ghb-pet-dragging');
           this._stageEl.setAttribute('data-ghb-pet-state', 'drag');
         }
-        if (this._animMap.has('drag')) {
+        if (this._isCustomMode()) {
+          this._spriteRenderer.setState('drag');
+        } else if (this._animMap.has('drag')) {
           this._playAction('drag', { loop: true, force: false });
         }
       }
