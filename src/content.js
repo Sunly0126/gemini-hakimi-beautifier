@@ -301,10 +301,10 @@
     themeEngine.init();
     effectsEngine.init();
 
-    // 绑定输入框定位变化（驱动边框目标标记与输入框局部氛围画布跟随）
+    // 绑定输入框定位变化（驱动边框目标标记与四层氛围美学舞台实时贴合）
     domLocator.onInputBoxChange(({ element, rect }) => {
       themeEngine.setInputBoxTarget(element);
-      effectsEngine.setInputBoxRect(rect);
+      effectsEngine.setInputBox(element, rect);
       if (panelUI) {
         panelUI.setLocatorStatus({
           located: Boolean(element),
@@ -314,11 +314,9 @@
     });
 
     // 绑定 AI 生命周期状态变化（idle / typing / thinking / delivered）
-    domLocator.onStateChange((state, prevState) => {
+    domLocator.onStateChange((state) => {
       themeEngine.setInteractionState(state);
-      if (state === 'thinking' && prevState !== 'thinking') {
-        effectsEngine.triggerSendBurst();
-      }
+      effectsEngine.setInteractionState(state);
       if (panelUI) {
         panelUI.setLocatorStatus({ state });
       }

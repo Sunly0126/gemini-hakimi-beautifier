@@ -1144,7 +1144,8 @@
         `
       ).join('');
 
-      const effectTypesHtml = Config.EFFECT_TYPES.map(
+      const inputFxThemes = Config.INPUT_FX_THEMES || Config.EFFECT_TYPES || [];
+      const effectTypesHtml = inputFxThemes.map(
         (item) => `
           <button
             type="button"
@@ -1152,10 +1153,10 @@
             data-ghb-effect-type="${item.id}"
             title="${item.desc}"
           >
-            <span class="ghb-swatch" style="background:${item.preview};"></span>
+            <span class="ghb-swatch" style="background:${item.swatch || item.preview};"></span>
             <span class="ghb-preset-info">
               <span class="ghb-preset-name">${item.name}</span>
-              <span class="ghb-preset-hex">${item.id === 'snow_input' ? '推荐 · 局部' : item.id}</span>
+              <span class="ghb-preset-hex">${item.tag || item.id}</span>
             </span>
           </button>
         `
@@ -1694,27 +1695,27 @@
               </div>
             </section>
 
-            <!-- 分区 3：输入框局部氛围微效（阶段 2.6 重构） -->
+            <!-- 分区 3：输入框四层美学氛围主题（阶段 2.7 数据驱动架构） -->
             <section id="ghb-section-effects" data-ghb-section="effects" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
               <div class="ghb-card">
                 <div class="ghb-card-head">
                   <div>
-                    <div class="ghb-card-title">输入框局部氛围微效</div>
-                    <div class="ghb-card-desc">仅限输入框上沿 75px 局部区域并边缘自然渐隐，绝不遮挡对话文字</div>
+                    <div class="ghb-card-title">输入框四层美学氛围主题</div>
+                    <div class="ghb-card-desc">顶边装饰、边缘内角、协调细边框与上沿 72px 局部微动协同渲染，深浅底色自动适配且绝不遮挡打字区</div>
                   </div>
                 </div>
 
                 <div class="ghb-presets">${effectTypesHtml}</div>
                 <div class="ghb-notice" id="ghb-effect-type-desc">
-                  默认推荐：输入框上沿径向柔光细雪点，随微风缓落并触沿平滑消融
+                  两头收尖的薄积雪顶带、左右四角细腻树枝状窗霜冰晶与上沿轻缓细雪尘，深浅底色自动适配
                 </div>
               </div>
 
               <div class="ghb-card" id="ghb-effect-params-card">
                 <div class="ghb-card-head">
                   <div>
-                    <div class="ghb-card-title">微效参数调节</div>
-                    <div class="ghb-card-desc">内置 30fps 节流与 DPR ≤ 1.5 限制，关闭特效即彻底卸载画布零开销</div>
+                    <div class="ghb-card-title">微效参数与轻互动</div>
+                    <div class="ghb-card-desc">内置 30fps 节流与 DPR ≤ 1.5 限制，后台切页自动休眠，关闭主题即彻底卸载画布零开销</div>
                   </div>
                 </div>
 
@@ -1740,7 +1741,7 @@
 
                 <div class="ghb-field">
                   <div class="ghb-field-row">
-                    <label class="ghb-label" for="ghb-effect-speed">飘落速度</label>
+                    <label class="ghb-label" for="ghb-effect-speed">微动速度</label>
                     <span class="ghb-value" id="ghb-effect-speed-val">1.0x</span>
                   </div>
                   <input
@@ -1752,10 +1753,21 @@
                     step="10"
                   />
                 </div>
+
+                <div class="ghb-card-head" style="margin-top:6px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+                  <div>
+                    <div class="ghb-card-title" style="font-size:12.5px;">随对话微积累</div>
+                    <div class="ghb-card-desc">随当前对话条数温和递增 1～3px 顶雪、1～2 颗凝露或星尘微亮，切换新对话自动清零</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭随对话微积累彩蛋">
+                    <input type="checkbox" id="ghb-effect-accum-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
               </div>
 
               <div class="ghb-notice">
-                轻互动彩蛋：开启任意氛围特效后，发送消息触发 AI 思考（thinking）时，输入框上沿将短暂抖落或散开少量对应微粒子。
+                轻互动彩蛋：发送消息切入 AI 思考（thinking）瞬间，输入框上沿将短暂抖落少量对应主题微粒子（雪帽细雪 / 雨檐微珠 / 星尘轻散）。
               </div>
             </section>
 
@@ -1871,6 +1883,7 @@
         effectDensityVal: q('#ghb-effect-density-val'),
         effectSpeed: q('#ghb-effect-speed'),
         effectSpeedVal: q('#ghb-effect-speed-val'),
+        effectAccumToggle: q('#ghb-effect-accum-toggle'),
         saveStatus: q('#ghb-save-status'),
         resetFabBtn: q('#ghb-reset-fab-btn'),
         resetBtn: q('#ghb-reset-btn')
@@ -2269,6 +2282,16 @@
           draft.effects.speed = val;
         }, false);
       });
+
+      // 随对话微积累独立开关（默认开启）
+      if (els.effectAccumToggle) {
+        els.effectAccumToggle.addEventListener('change', () => {
+          const checked = Boolean(els.effectAccumToggle.checked);
+          this._commitUpdate((draft) => {
+            draft.effects.conversationAccumulation = checked;
+          }, true);
+        });
+      }
 
       // 输入框背景不透明度（30% ~ 100%）
       els.inputBgOpacity.addEventListener('input', () => {
@@ -2861,12 +2884,13 @@
       els.inputGlow.value = String(ib.glowIntensity);
       els.inputGlowVal.textContent = `${ib.glowIntensity}%`;
 
-      // 氛围特效参数同步（阶段 2.5）
+      // 氛围特效参数同步（阶段 2.7 四层美学主题）
       const fx = cfg.effects;
       els.effectTypeBtns.forEach((btn) => {
         btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-effect-type') === fx.type);
       });
-      const effectMeta = Config.EFFECT_TYPES.find((item) => item.id === fx.type);
+      const fxThemeList = Config.INPUT_FX_THEMES || Config.EFFECT_TYPES || [];
+      const effectMeta = fxThemeList.find((item) => item.id === fx.type);
       if (els.effectTypeDesc && effectMeta) {
         els.effectTypeDesc.textContent = effectMeta.desc;
       }
@@ -2877,6 +2901,10 @@
 
       els.effectSpeed.value = String(fx.speed);
       els.effectSpeedVal.textContent = `${(fx.speed / 100).toFixed(1)}x`;
+
+      if (els.effectAccumToggle) {
+        els.effectAccumToggle.checked = Boolean(fx.conversationAccumulation);
+      }
 
       this._syncLocatorStatusUI();
       this._syncTabs();

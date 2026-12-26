@@ -763,70 +763,356 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
 }
 
 /* ==========================================================================
-   8. 阶段 2.5：代码块护眼柔化（可选开关，将刺眼纯黑代码块柔化为深柔炭灰与细边框）
+   8. 阶段 2.5：代码块护眼柔化与高对比可读性保护（兼容 native / solid / image / floating_cards）
+   根因说明：
+   - 开启代码块护眼柔化（html.ghb-soft-code）时，将底色设为深炭灰却未锁定顶栏标签/图标、
+     语义颜色变量及 Highlight.js（.hljs-*）亮色 token，导致浅色页面下出现“黑底黑字”。
+   - 高清浮卡浅色卡片（html.ghb-bg-mode-floating[data-ghb-card-tone="light"]）在卡片容器上
+     覆写了 --gem-sys-color--on-surface* / --bard-color-* / --gm3-sys-color-* / --mat-icon-color，
+     这些变量会继承穿透至代码块内部；因此同时在代码块容器自身阻断继承并锁定高对比亮色。
+   - 所有选择器严格限定在独立多行代码块（code-block / .code-block / pre）内，绝不误伤正文行内代码。
    ========================================================================== */
 
-html.ghb-soft-code code-block .code-block,
-html.ghb-soft-code .code-block {
-  background-color: rgba(28, 32, 40, 0.92) !important;
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre:not(.code-block pre),
+  model-response pre:not(.code-block pre)
+) {
+  color: #E6EDF3 !important;
+  --gem-sys-color--on-surface: #E6EDF3 !important;
+  --gem-sys-color--on-surface-variant: #CBD5E1 !important;
+  --bard-color-on-surface: #E6EDF3 !important;
+  --bard-color-on-surface-variant: #CBD5E1 !important;
+  --gm3-sys-color-on-surface: #E6EDF3 !important;
+  --gm3-sys-color-on-surface-variant: #CBD5E1 !important;
+  --mdc-icon-button-icon-color: #CBD5E1 !important;
+  --mat-icon-color: #CBD5E1 !important;
+}
+
+/* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block,
+  .code-block
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
   border: 1px solid rgba(148, 163, 184, 0.24) !important;
   border-radius: 12px !important;
-  box-shadow: 0 4px 16px rgba(15, 23, 34, 0.08) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 34, 0.10) !important;
   overflow: hidden;
 }
 
-html.ghb-soft-code code-block .code-block-decoration,
-html.ghb-soft-code .code-block .code-block-decoration {
-  background-color: rgba(38, 44, 54, 0.94) !important;
+/* 代码块顶部语言标签栏（Bash / Markdown 等）与操作按钮 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) {
+  background-color: #252B36 !important;
+  background-image: none !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-  color: #d0d8e4 !important;
+  color: #CBD5E1 !important;
 }
 
-html.ghb-soft-code code-block .code-block-decoration button,
-html.ghb-soft-code code-block .code-block-decoration mat-icon,
-html.ghb-soft-code .code-block .code-block-decoration button,
-html.ghb-soft-code .code-block .code-block-decoration mat-icon {
-  color: #cbd5e1 !important;
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(span, a, button, [role="button"], mat-icon, .mat-icon) {
+  color: #CBD5E1 !important;
+  --mdc-icon-button-icon-color: #CBD5E1 !important;
+  --mat-icon-color: #CBD5E1 !important;
 }
 
-html.ghb-soft-code code-block .formatted-code-block-internal-container,
-html.ghb-soft-code code-block .code-container,
-html.ghb-soft-code code-block pre,
-html.ghb-soft-code .code-block pre {
-  background-color: rgba(28, 32, 40, 0.92) !important;
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) svg {
+  color: #CBD5E1 !important;
+}
+
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(mat-icon svg, svg:not([fill="none"]) path:not([fill="none"])) {
+  fill: currentColor !important;
+}
+
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) svg[fill="none"] :is(path, circle, rect, line, polyline, polygon) {
+  stroke: currentColor !important;
+}
+
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(button, a, [role="button"]):hover {
+  color: #F8FAFC !important;
+  background-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(button, a, [role="button"]):hover :is(span, mat-icon, .mat-icon, svg) {
+  color: #F8FAFC !important;
+  --mdc-icon-button-icon-color: #F8FAFC !important;
+  --mat-icon-color: #F8FAFC !important;
+}
+
+/* 代码块正文容器（柔和白 #E6EDF3，避免内层嵌套叠加色带） */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block .formatted-code-block-internal-container,
+  code-block .code-container,
+  code-block pre,
+  .code-block .formatted-code-block-internal-container,
+  .code-block .code-container,
+  .code-block pre
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
   border: none !important;
-  color: #e4eaf2 !important;
+  color: #E6EDF3 !important;
 }
 
-/* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块 */
-html.ghb-soft-code message-content pre:not(.code-block pre),
-html.ghb-soft-code model-response pre:not(.code-block pre) {
-  background-color: rgba(28, 32, 40, 0.92) !important;
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block pre code,
+  .code-block pre code,
+  code-block .hljs,
+  .code-block .hljs,
+  message-content pre:not(.code-block pre) > code,
+  model-response pre:not(.code-block pre) > code
+) {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #E6EDF3 !important;
+}
+
+/* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块（绝不误伤 :not(pre) > code） */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  message-content pre:not(.code-block pre),
+  model-response pre:not(.code-block pre)
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
   border: 1px solid rgba(148, 163, 184, 0.24) !important;
   border-radius: 12px !important;
-  color: #e4eaf2 !important;
+  color: #E6EDF3 !important;
+}
+
+/* 兼容非 .hljs-* 高亮 span 或内联暗色，避免打断 .hljs-* 内部嵌套继承 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block pre code,
+  .code-block pre code,
+  message-content pre:not(.code-block pre) code,
+  model-response pre:not(.code-block pre) code
+) > span:not([class*="hljs-"]) {
+  color: #E6EDF3 !important;
+}
+
+/* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色 */
+/* 标题 / 章节 / 标签名 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-section, .hljs-title, .hljs-name, .hljs-tag, .hljs-selector-id, .hljs-selector-class, .hljs-link, .hljs-property, .hljs-params) {
+  color: #7DD3FC !important;
+}
+
+/* 关键词 / 加粗 / 标签 / 内置类型 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-keyword, .hljs-strong, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-meta, .hljs-doctag),
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block pre,
+  .code-block pre,
+  message-content pre,
+  model-response pre
+) :is(strong, b) {
+  color: #C4B5FD !important;
+}
+
+/* 字符串 / 代码块反引号 / 正则 / 新增 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-string, .hljs-code, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string) {
+  color: #86EFAC !important;
+}
+
+/* 列表符号 / 数字 / 属性 / 常量 / 变量 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-bullet, .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-symbol, .hljs-variable, .hljs-template-variable) {
+  color: #FCD34D !important;
+}
+
+/* 强调 / 斜体 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) .hljs-emphasis,
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block pre,
+  .code-block pre,
+  message-content pre,
+  model-response pre
+) :is(em, i) {
+  color: #F9A8D4 !important;
+}
+
+/* 注释 / 引用 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-comment, .hljs-quote) {
+  color: #94A3B8 !important;
+}
+
+/* 运算符 / 标点 / 删除行 */
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-operator, .hljs-punctuation, .hljs-subst) {
+  color: #CBD5E1 !important;
+}
+
+:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) .hljs-deletion {
+  color: #FCA5A5 !important;
 }
 
 /* ==========================================================================
-   9. 阶段 2.6：输入框局部氛围微效画布（宽同输入框 × 高 75px，顶部与左右自然渐隐）
+   9. 阶段 2.7：输入框统一四层美学舞台（全部 pointer-events: none，严禁修改原生输入框 overflow）
+   层级策略：z-index: 500（高于普通内容与输入框，且稳稳低于 Gemini 原生下拉菜单 .cdk-overlay-container 的 1000）
    ========================================================================== */
 
-#ghb-effects-canvas {
+#ghb-fx-stage {
+  --ghb-fx-radius: 24px;
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 2147483635;
+  z-index: 500;
   pointer-events: none;
   display: none;
-  contain: strict;
+  overflow: visible;
+  contain: layout style;
   will-change: transform;
+}
+
+/* 第 2 层 · 内部边角微饰独立贴合层（仅此层设置 overflow: hidden 并同步圆角，中央打字区 100% 干净无遮挡） */
+#ghb-fx-stage .ghb-fx-corners {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ghb-fx-radius);
+  overflow: hidden;
+  pointer-events: none;
+  /* 硬保护中央打字区：仅左右两侧约 15%~22% 边缘清晰呈现并向中间平滑淡出 */
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    rgba(0, 0, 0, 0.92) 12%,
+    rgba(0, 0, 0, 0.35) 18%,
+    transparent 23%,
+    transparent 77%,
+    rgba(0, 0, 0, 0.35) 82%,
+    rgba(0, 0, 0, 0.92) 88%,
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    rgba(0, 0, 0, 0.92) 12%,
+    rgba(0, 0, 0, 0.35) 18%,
+    transparent 23%,
+    transparent 77%,
+    rgba(0, 0, 0, 0.35) 82%,
+    rgba(0, 0, 0, 0.92) 88%,
+    #000 100%
+  );
+}
+
+#ghb-fx-stage .ghb-fx-corners-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 第 3 层 · 主题协调细边框（低饱和双层微细边 + 1px 顶部内高光，自动兼容现有输入框边框开关） */
+#ghb-fx-stage .ghb-fx-rim {
+  --ghb-fx-rim-outer: transparent;
+  --ghb-fx-rim-inner: transparent;
+  --ghb-fx-rim-top-hi: transparent;
+  --ghb-fx-rim-glow: transparent;
+  --ghb-fx-rim-tint: transparent;
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ghb-fx-radius);
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid var(--ghb-fx-rim-outer);
+  box-shadow:
+    0 2px 12px var(--ghb-fx-rim-glow),
+    inset 0 0 0 1px var(--ghb-fx-rim-inner),
+    inset 0 1px 0 var(--ghb-fx-rim-top-hi),
+    inset 0 0 14px var(--ghb-fx-rim-tint);
+  transition: border-color 0.24s ease, box-shadow 0.24s ease, border-radius 0.16s ease;
+}
+
+/* 当用户已开启彩色/冰霜边框时，第 3 层退居内侧作为克制的 1px 主题内高光与微弱氛围晕，绝不冲突厚重 */
+#ghb-fx-stage[data-ghb-rim-mode="harmonized"] .ghb-fx-rim {
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 var(--ghb-fx-rim-top-hi),
+    inset 0 0 0 0.75px var(--ghb-fx-rim-inner),
+    inset 0 0 10px var(--ghb-fx-rim-tint);
+}
+
+/* 第 1 层 · 顶边贴合装饰画布（高 24px，y=14 基准线严格对齐输入框正上沿 top: 0） */
+#ghb-fx-stage .ghb-fx-top-rim {
+  position: absolute;
+  left: 0;
+  top: -14px;
+  display: block;
+  pointer-events: none;
+}
+
+/* 第 4 层 · 局部微动 Canvas（覆盖输入框上方 72px，与输入框等宽，顶与左右边缘自然羽化） */
+#ghb-fx-stage .ghb-fx-motion {
+  position: absolute;
+  left: 0;
+  top: -68px;
+  display: block;
+  pointer-events: none;
   -webkit-mask-image:
-    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 28%, #000 58%, #000 92%, transparent 100%),
-    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.58) 26%, #000 56%, #000 94%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
   -webkit-mask-composite: source-in;
   mask-image:
-    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 28%, #000 58%, #000 92%, transparent 100%),
-    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.58) 26%, #000 56%, #000 94%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
   mask-composite: intersect;
 }
 

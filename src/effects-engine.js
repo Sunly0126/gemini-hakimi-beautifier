@@ -1,94 +1,140 @@
 /**
- * Gemini Hakimi Beautifier - 输入框局部氛围微效引擎（阶段 2.6 重构版）
+ * Gemini Hakimi Beautifier - 输入框统一四层美学引擎（数据驱动架构）
  *
- * 视觉与性能设计：
- * 1. 彻底移除全屏粒子干扰，画布严格限定在输入框正上方局部区域（宽度与输入框一致，高度 75px，紧贴上沿），
- *    配合 CSS mask-image 实现顶部与左右边缘自然渐隐，绝不遮挡对话文字。
- * 2. 关闭（type === 'none'）或总开关关闭时直接卸载 <canvas>、停止 rAF 并解绑监听，零后台与显存开销。
- * 3. DPR 上限钳制为 Math.min(window.devicePixelRatio, 1.5)，并内置约 30fps 帧率节流，兼顾丝滑与省电。
- * 4. 3 种高质感局部微效：
- *    - snow_input（冬日微雪尘，默认推荐）：1px ~ 2.8px 不同景深径向渐变柔光细雪点 + 微风漂移 + 触沿渐隐。
- *    - starlight_input（柔光星尘）：低饱和蓝紫/星白散景微光光点缓慢明灭上浮，偶伴极细微半透明星芒。
- *    - sakura_input（微风浅樱）：仅 4~6 片极低饱和半透明小花瓣，在局部区域轻缓飘过消散。
+ * 四层协同渲染（全部 pointer-events: none，严禁修改原生输入框 overflow）：
+ * 1. 第 1 层 · 顶边贴合装饰（.ghb-fx-top-rim）：紧贴输入框正上沿，随左右圆角自然收尖融合。
+ * 2. 第 2 层 · 内部边角微饰（.ghb-fx-corners）：独立固定贴合层，实时同步 getBoundingClientRect() 与 border-radius，
+ *    仅对此独立层设置 overflow: hidden，并限定在左右约 15%~22% 边缘向中间平滑淡出，中央与底部按钮 100% 干净。
+ * 3. 第 3 层 · 主题协调细边框（.ghb-fx-rim）：低饱和双层微细边与 1px 内高光，兼容现有边框开关。
+ * 4. 第 4 层 · 局部微动 Canvas（.ghb-fx-motion）：仅覆盖输入框上方 72px（等宽），顶部与左右边缘 CSS mask 羽化，
+ *    DPR 上限 1.5、30fps 节流，关闭或后台标签页自动停止并销毁循环。
+ *
+ * 统一轻互动彩蛋：
+ * - 发送瞬间轻抖落：AI 切入 thinking 时在输入框上沿短暂迸发主题微粒子。
+ * - 随对话微积累：按当前对话消息条数温和映射为 0~1 系数，新对话自动清零。
  */
 (function initGHBEffectsEngine(global) {
   'use strict';
 
   const GHB = (global.GHB = global.GHB || {});
   const Config = GHB.Config;
+  const Themes = GHB.InputFxThemes;
 
-  const CANVAS_ID = 'ghb-effects-canvas';
-  /** 局部画布高度（紧贴输入框上沿，含 3px 贴边重叠） */
-  const LOCAL_CANVAS_HEIGHT = 75;
-  const BOTTOM_OVERLAP_PX = 3;
+  const STAGE_ID = 'ghb-fx-stage';
+  const LEGACY_CANVAS_ID = 'ghb-effects-canvas';
+
+  /** 第 4 层局部微动画布高度（px）与底沿贴合重叠 */
+  const MOTION_HEIGHT = 72;
+  /** 第 1 层顶边贴合画布高度（px）与上沿基准线 Y（对齐输入框 top: 0） */
+  const TOP_RIM_HEIGHT = 24;
+  const TOP_RIM_BASE_Y = 14;
+
   /** 最大设备像素比上限 */
   const MAX_DPR = 1.5;
-  /** 约 30fps 节流间隔（31ms 在 60Hz/120Hz 屏幕下均稳定锁定 ~30fps） */
+  /** 约 30fps 节流间隔（ms） */
   const FRAME_INTERVAL_MS = 31;
-  /** 发送消息彩蛋最小间隔（ms） */
+  /** 发送彩蛋冷却间隔（ms） */
   const BURST_COOLDOWN_MS = 800;
+  /** 对话微积累低频检测最小间隔（ms） */
+  const ACCUM_POLL_INTERVAL_MS = 2200;
 
-  /** 各模式对应 低(1) / 中(2) / 高(3) 档位的克制局部粒子数 */
-  const DENSITY_COUNTS = Object.freeze({
-    snow_input: Object.freeze({ 1: 14, 2: 22, 3: 32 }),
-    starlight_input: Object.freeze({ 1: 12, 2: 18, 3: 26 }),
-    sakura_input: Object.freeze({ 1: 4, 2: 5, 3: 6 })
-  });
-
-  function rand(min, max) {
-    return min + Math.random() * (max - min);
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
   }
 
   /**
-   * 预生成径向渐变柔光粒子离屏贴图（彻底避免每帧创建 RadialGradient 对象与生硬圆点）
-   * @param {string} coreRgba 中心柔亮色
-   * @param {string} midRgba 中段过渡色
-   * @param {string} edgeRgba 外缘透明色
-   * @param {number} [size] 贴图尺寸（逻辑像素）
+   * 解析 CSS rgb/rgba 字符串为 { r, g, b, a }
+   * @param {string} colorStr
    */
-  function createRadialSprite(coreRgba, midRgba, edgeRgba, size = 32) {
-    const off = document.createElement('canvas');
-    off.width = size;
-    off.height = size;
-    const octx = off.getContext('2d');
-    if (!octx) return null;
+  function parseRgba(colorStr) {
+    if (typeof colorStr !== 'string') return null;
+    const m = colorStr.match(
+      /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i
+    );
+    if (!m) return null;
+    return {
+      r: Number(m[1]),
+      g: Number(m[2]),
+      b: Number(m[3]),
+      a: m[4] === undefined ? 1 : Number(m[4])
+    };
+  }
 
-    const half = size / 2;
-    const grad = octx.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, coreRgba);
-    grad.addColorStop(0.38, midRgba);
-    grad.addColorStop(1, edgeRgba);
-
-    octx.fillStyle = grad;
-    octx.fillRect(0, 0, size, size);
-    return off;
+  /**
+   * 按指定 DPR 安全调整 Canvas 尺寸并应用缩放矩阵
+   */
+  function resizeCanvas(canvas, ctx, width, height, dpr) {
+    const pixelW = Math.max(1, Math.round(width * dpr));
+    const pixelH = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+    }
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   class EffectsEngine {
     constructor() {
-      this._canvas = null;
-      this._ctx = null;
-      this._width = 0;
-      this._height = LOCAL_CANVAS_HEIGHT;
-      this._dpr = 1;
-      this._lastTransformKey = '';
+      // 四层 DOM 节点（全部按需懒挂载于 <html> 下，关闭时彻底销毁）
+      this._stageEl = null;
+      this._topRimCanvas = null;
+      this._topRimCtx = null;
+      this._cornersWrapEl = null;
+      this._cornersCanvas = null;
+      this._cornersCtx = null;
+      this._rimEl = null;
+      this._motionCanvas = null;
+      this._motionCtx = null;
 
+      // 配置与状态
       this._enabled = true;
-      this._effectType = 'none';
+      this._themeId = 'none';
+      this._theme = null;
       this._density = 1;
       this._speedScale = 1;
+      this._accumEnabled = true;
+      this._inputBoxStyle = 'starlight';
+      this._configRadius = 24;
+      this._interactionState = 'idle';
 
-      /** 来自 DomLocator 的当前输入框可视矩形 */
+      // 输入框目标与几何缓存
+      this._inputEl = null;
       this._inputRect = null;
+      this._stageW = 0;
+      this._stageH = 0;
+      this._dpr = 1;
+      this._borderRadiusCss = '24px';
+      this._borderRadiusNum = 24;
+      this._lastGeometryKey = '';
 
+      // 明暗自动感知缓存（页面背景明暗 + 输入框自身表面明暗）
+      this._backdropIsLight = true;
+      this._surfaceIsLight = true;
+      this._lastToneCheckAt = 0;
+
+      // 对话微积累状态（0 ~ 1）
+      this._lastRouteKey = '';
+      this._messageCount = 0;
+      this._accumulation = 0;
+      this._lastAccumCheckAt = 0;
+      this._accumPollTimer = null;
+
+      // 脏标记（第 1 层静态主题、第 2 层边角、第 3 层细边框按需重绘，避免无意义每帧重绘）
+      this._cornersDirty = true;
+      this._topRimDirty = true;
+      this._rimDirty = true;
+      this._cornerAnimFrameTick = 0;
+
+      // 第 4 层粒子与轻互动彩蛋池
       this._particles = [];
+      this._motionExtras = {};
       this._burstParticles = [];
       this._lastBurstAt = 0;
+      this._burstImpulse = 0;
 
-      /** 离屏径向渐变贴图缓存（按深浅背景自动切换） */
-      this._spriteTone = null;
-      this._sprites = null;
-
+      // 主循环状态
       this._rafId = null;
       this._lastFrameTs = 0;
       this._listeningVisibility = false;
@@ -98,407 +144,586 @@
     }
 
     /**
-     * 初始化引擎（延迟创建 <canvas>，仅在特效开启时才按需挂载）
+     * 延迟初始化（按需挂载，特效关闭时零 DOM 与性能开销）
      */
     init() {
-      // 按需懒挂载：init 阶段不提前创建 canvas 节点，保持零开销启动
+      // 清理可能残留的旧版单画布节点
+      const legacy = document.getElementById(LEGACY_CANVAS_ID);
+      if (legacy && legacy.parentNode) {
+        legacy.parentNode.removeChild(legacy);
+      }
     }
 
     /**
-     * 按需挂载局部透明 Canvas（位于 <html> 下防止 SPA 切换重建 body 子节点）
+     * 按需挂载四层独立贴合舞台（挂于 <html> 下，免疫 SPA 重建且绝不修改输入框 overflow）
      */
-    _mountCanvas() {
-      if (this._canvas && this._canvas.isConnected) {
+    _mountStage() {
+      if (this._stageEl && this._stageEl.isConnected) {
         return;
       }
       const root = document.documentElement;
       if (!root) return;
 
-      let canvas = document.getElementById(CANVAS_ID);
-      if (!canvas) {
-        canvas = document.createElement('canvas');
-        canvas.id = CANVAS_ID;
-        canvas.setAttribute('aria-hidden', 'true');
-        root.appendChild(canvas);
+      const existing = document.getElementById(STAGE_ID);
+      if (existing && existing.parentNode) {
+        existing.parentNode.removeChild(existing);
       }
 
-      this._canvas = canvas;
-      this._ctx = canvas.getContext('2d', { alpha: true });
-      this._width = 0;
+      const stage = document.createElement('div');
+      stage.id = STAGE_ID;
+      stage.setAttribute('aria-hidden', 'true');
+
+      // 第 2 层：内部边角微饰独立容器（仅此层设置 overflow: hidden 与同步 border-radius）
+      const cornersWrap = document.createElement('div');
+      cornersWrap.className = 'ghb-fx-corners';
+      const cornersCanvas = document.createElement('canvas');
+      cornersCanvas.className = 'ghb-fx-corners-canvas';
+      cornersWrap.appendChild(cornersCanvas);
+
+      // 第 3 层：主题协调细边框
+      const rimEl = document.createElement('div');
+      rimEl.className = 'ghb-fx-rim';
+
+      // 第 1 层：顶边贴合装饰画布
+      const topRimCanvas = document.createElement('canvas');
+      topRimCanvas.className = 'ghb-fx-top-rim';
+
+      // 第 4 层：输入框上方 72px 局部微动 Canvas
+      const motionCanvas = document.createElement('canvas');
+      motionCanvas.className = 'ghb-fx-motion';
+
+      stage.appendChild(cornersWrap);
+      stage.appendChild(rimEl);
+      stage.appendChild(topRimCanvas);
+      stage.appendChild(motionCanvas);
+      root.appendChild(stage);
+
+      this._stageEl = stage;
+      this._cornersWrapEl = cornersWrap;
+      this._cornersCanvas = cornersCanvas;
+      this._cornersCtx = cornersCanvas.getContext('2d', { alpha: true });
+      this._rimEl = rimEl;
+      this._topRimCanvas = topRimCanvas;
+      this._topRimCtx = topRimCanvas.getContext('2d', { alpha: true });
+      this._motionCanvas = motionCanvas;
+      this._motionCtx = motionCanvas.getContext('2d', { alpha: true });
+
+      this._stageW = 0;
+      this._stageH = 0;
       this._dpr = 1;
-      this._lastTransformKey = '';
+      this._lastGeometryKey = '';
+      this._cornersDirty = true;
+      this._topRimDirty = true;
+      this._rimDirty = true;
 
       if (!this._listeningVisibility) {
         document.addEventListener('visibilitychange', this._boundVisibilityChange);
         this._listeningVisibility = true;
       }
+
+      this._startAccumPoll();
     }
 
     /**
-     * 彻底卸载 <canvas>、释放显存并解除可见性监听（关闭特效时真正零开销）
+     * 彻底卸载四层舞台、释放 Canvas 显存并停止一切循环与计时器
      */
-    _unmountCanvas() {
+    _unmountStage() {
       this._stopLoop();
+      this._stopAccumPoll();
+
       this._particles = [];
+      this._motionExtras = {};
       this._burstParticles = [];
-      this._sprites = null;
-      this._spriteTone = null;
-      this._width = 0;
-      this._lastTransformKey = '';
+      this._stageW = 0;
+      this._stageH = 0;
+      this._lastGeometryKey = '';
 
       if (this._listeningVisibility) {
         document.removeEventListener('visibilitychange', this._boundVisibilityChange);
         this._listeningVisibility = false;
       }
 
-      if (this._canvas) {
-        // 先将尺寸归零主动释放 GPU 画布缓冲，再从 DOM 移除
-        this._canvas.width = 0;
-        this._canvas.height = 0;
-        if (this._canvas.parentNode) {
-          this._canvas.parentNode.removeChild(this._canvas);
+      const canvases = [this._topRimCanvas, this._cornersCanvas, this._motionCanvas];
+      for (let i = 0; i < canvases.length; i += 1) {
+        if (canvases[i]) {
+          canvases[i].width = 0;
+          canvases[i].height = 0;
         }
+      }
+
+      if (this._stageEl && this._stageEl.parentNode) {
+        this._stageEl.parentNode.removeChild(this._stageEl);
       } else {
-        const orphan = document.getElementById(CANVAS_ID);
+        const orphan = document.getElementById(STAGE_ID);
         if (orphan && orphan.parentNode) {
           orphan.parentNode.removeChild(orphan);
         }
       }
 
-      this._canvas = null;
-      this._ctx = null;
+      this._stageEl = null;
+      this._topRimCanvas = null;
+      this._topRimCtx = null;
+      this._cornersWrapEl = null;
+      this._cornersCanvas = null;
+      this._cornersCtx = null;
+      this._rimEl = null;
+      this._motionCanvas = null;
+      this._motionCtx = null;
     }
 
     /**
-     * 同步局部画布尺寸与输入框上沿位置（使用 translate3d 零回流定位，DPR 上限 1.5）
-     */
-    _syncCanvasGeometry() {
-      if (!this._canvas || !this._ctx) return false;
-      const rect = this._inputRect;
-      if (!rect || rect.width < 60 || rect.top < -LOCAL_CANVAS_HEIGHT) {
-        this._canvas.style.display = 'none';
-        return false;
-      }
-
-      const w = Math.max(60, Math.round(rect.width));
-      const h = LOCAL_CANVAS_HEIGHT;
-      const dpr = Math.min(global.devicePixelRatio || 1, MAX_DPR);
-      const left = Math.round(rect.left);
-      const top = Math.round(rect.top - h + BOTTOM_OVERLAP_PX);
-
-      if (this._width !== w || this._height !== h || this._dpr !== dpr) {
-        this._width = w;
-        this._height = h;
-        this._dpr = dpr;
-        this._canvas.width = Math.round(w * dpr);
-        this._canvas.height = Math.round(h * dpr);
-        this._canvas.style.width = `${w}px`;
-        this._canvas.style.height = `${h}px`;
-        this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-
-      const transformKey = `${left},${top}`;
-      if (this._lastTransformKey !== transformKey) {
-        this._lastTransformKey = transformKey;
-        this._canvas.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-      }
-
-      if (this._canvas.style.display !== 'block') {
-        this._canvas.style.display = 'block';
-      }
-      return true;
-    }
-
-    /**
-     * 应用最新配置（关闭时直接卸载 canvas 零开销；开启时按需挂载并平滑切换）
+     * 应用最新配置（数据驱动加载对应主题；关闭时彻底卸载零开销）
      * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
      */
     apply(rawConfig) {
       const cfg = Config.normalizeConfig(rawConfig);
-      const prevType = this._effectType;
+      const prevThemeId = this._themeId;
       const prevEnabled = this._enabled;
+      const prevAccumEnabled = this._accumEnabled;
+      const prevInputStyle = this._inputBoxStyle;
 
       this._enabled = Boolean(cfg.enabled);
-      this._effectType = cfg.effects.type;
+      this._themeId = cfg.effects.type;
+      this._theme = Themes && this._themeId !== 'none' ? Themes.getTheme(this._themeId) : null;
       this._density = cfg.effects.density;
       this._speedScale = cfg.effects.speed / 100;
+      this._accumEnabled = Boolean(cfg.effects.conversationAccumulation);
+      this._inputBoxStyle = cfg.inputBox.style;
+      this._configRadius = cfg.inputBox.borderRadius;
 
-      const isActive = this._enabled && this._effectType !== 'none';
+      const isActive = this._enabled && Boolean(this._theme);
       if (!isActive) {
-        this._unmountCanvas();
+        this._unmountStage();
         return;
       }
 
-      this._mountCanvas();
-      const ready = this._syncCanvasGeometry();
+      this._mountStage();
+      this._stageEl.setAttribute('data-ghb-fx-theme', this._themeId);
 
-      if (prevType !== this._effectType || !prevEnabled) {
+      // 主题或总开关切换时重置粒子池与静态脏标记
+      if (prevThemeId !== this._themeId || !prevEnabled) {
         this._particles = [];
+        this._motionExtras = {};
         this._burstParticles = [];
+        this._cornersDirty = true;
+        this._topRimDirty = true;
+        this._rimDirty = true;
       }
 
+      if (prevInputStyle !== this._inputBoxStyle) {
+        this._rimDirty = true;
+      }
+
+      if (prevAccumEnabled !== this._accumEnabled) {
+        if (!this._accumEnabled) {
+          if (this._accumulation !== 0) {
+            this._accumulation = 0;
+            this._cornersDirty = true;
+            this._topRimDirty = true;
+            this._rimDirty = true;
+          }
+        } else {
+          this._refreshConversationAccumulation(true);
+        }
+      }
+
+      this._refreshToneDetection(true);
+      const ready = this._syncStageGeometry(true);
       if (ready) {
         this._syncParticleCount();
+        this._flushStaticLayers(performance.now() / 1000);
       }
       this._syncLoopState();
     }
 
     /**
-     * 同步来自 DomLocator 的输入框坐标快照（驱动局部画布实时贴合输入框上沿）
+     * 同步来自 DomLocator 的输入框元素与坐标快照（实时贴合坐标与 border-radius）
+     * @param {HTMLElement | null} element
      * @param {{ top: number, right: number, bottom: number, left: number, width: number, height: number } | null} rect
      */
-    setInputBoxRect(rect) {
-      const prev = this._inputRect;
+    setInputBox(element, rect) {
+      const prevW = this._stageW;
+      const elChanged = element !== this._inputEl;
+      this._inputEl = element instanceof HTMLElement ? element : null;
       this._inputRect = rect ? { ...rect } : null;
 
-      if (!this._enabled || this._effectType === 'none') return;
+      if (!this._enabled || !this._theme) return;
 
-      this._mountCanvas();
-      const ready = this._syncCanvasGeometry();
+      this._mountStage();
+      if (elChanged) {
+        this._refreshToneDetection(true);
+      }
+
+      const ready = this._syncStageGeometry(elChanged);
       if (!ready) {
         this._stopLoop();
         return;
       }
 
-      // 宽度显著变化（如侧边栏展开/收起、窗口缩放）时按比例平滑映射已有粒子 X 坐标，避免突兀重置
-      if (prev && prev.width >= 60 && this._width >= 60 && Math.abs(prev.width - this._width) > 4) {
-        const ratio = this._width / prev.width;
+      // 输入框宽度变化时按比例平滑映射已有粒子 X 坐标，避免切换侧边栏时粒子突兀跳动
+      if (prevW >= 60 && this._stageW >= 60 && Math.abs(prevW - this._stageW) > 4) {
+        const ratio = this._stageW / prevW;
         for (let i = 0; i < this._particles.length; i += 1) {
           this._particles[i].x *= ratio;
         }
       }
 
+      this._refreshConversationAccumulation(false);
       this._syncParticleCount();
+      this._flushStaticLayers(performance.now() / 1000);
       this._syncLoopState();
     }
 
     /**
-     * 发送消息轻互动彩蛋：AI 切入 thinking 时在局部画布底沿（输入框上沿）轻柔浮散极少量微粒
+     * 向后兼容接口：仅更新输入框坐标
+     */
+    setInputBoxRect(rect) {
+      this.setInputBox(this._inputEl, rect);
+    }
+
+    /**
+     * 同步 AI 生命周期状态（idle / typing / thinking / delivered）
+     * @param {'idle' | 'typing' | 'thinking' | 'delivered'} state
+     */
+    setInteractionState(state) {
+      const next = state || 'idle';
+      const prev = this._interactionState;
+      if (next === prev) return;
+      this._interactionState = next;
+
+      if (!this._enabled || !this._theme) return;
+
+      // 聚焦打字态轻微提亮协调细边框
+      if ((prev === 'typing') !== (next === 'typing')) {
+        this._rimDirty = true;
+      }
+
+      // 发送瞬间切入 thinking：触发对应主题上沿轻抖落彩蛋，并刷新对话微积累
+      if (next === 'thinking' && prev !== 'thinking') {
+        this.triggerSendBurst();
+        this._refreshConversationAccumulation(true);
+      } else if (next === 'delivered') {
+        this._refreshConversationAccumulation(true);
+      }
+    }
+
+    /**
+     * 发送瞬间轻互动彩蛋：在输入框上沿短暂迸发少量对应主题微粒子
      */
     triggerSendBurst() {
-      if (!this._enabled || this._effectType === 'none') return;
+      if (!this._enabled || !this._theme || !this._theme.motion) return;
       if (document.visibilityState === 'hidden') return;
-      if (!this._canvas || this._width < 80) return;
+      if (!this._stageEl || this._stageW < 80) return;
 
       const now = performance.now();
       if (now - this._lastBurstAt < BURST_COOLDOWN_MS) return;
       this._lastBurstAt = now;
+      this._burstImpulse = 1;
 
-      const padX = Math.min(36, this._width * 0.12);
-      const minX = padX;
-      const maxX = Math.max(minX + 12, this._width - padX);
-      const baseY = this._height - 5;
-      const kind = this._effectType;
-      const count = kind === 'sakura_input' ? 3 : 8;
+      const spawnBurst = this._theme.motion.spawnBurst;
+      if (typeof spawnBurst !== 'function') return;
 
-      for (let i = 0; i < count; i += 1) {
-        const angle = rand(-Math.PI * 0.82, -Math.PI * 0.18);
-        const speed = kind === 'sakura_input' ? rand(14, 28) : rand(18, 42);
-        this._burstParticles.push({
-          kind,
-          x: rand(minX, maxX),
-          y: baseY + rand(-2, 1),
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          r:
-            kind === 'sakura_input'
-              ? rand(3.0, 4.4)
-              : kind === 'starlight_input'
-              ? rand(2.2, 4.0)
-              : rand(1.1, 2.3),
-          rot: rand(0, Math.PI * 2),
-          vRot: rand(-2.2, 2.2),
-          life: 0,
-          maxLife: rand(0.75, 1.2),
-          colorIndex: Math.floor(Math.random() * 3)
-        });
-      }
-
-      if (this._burstParticles.length > 24) {
-        this._burstParticles.splice(0, this._burstParticles.length - 24);
+      const spawned = spawnBurst(this._stageW, MOTION_HEIGHT, this._buildEnv(now / 1000));
+      if (Array.isArray(spawned) && spawned.length > 0) {
+        this._burstParticles.push(...spawned);
+        if (this._burstParticles.length > 30) {
+          this._burstParticles.splice(0, this._burstParticles.length - 30);
+        }
       }
 
       this._syncLoopState();
     }
 
     /**
-     * 读取当前背景明暗倾向，动态匹配柔和对比度
-     * @returns {boolean} 是否为浅色背景
+     * 检测页面背景明暗与输入框自身表面明暗，实现深浅底色自动反差适配
+     * @param {boolean} force
      */
-    _isLightBackdrop() {
+    _refreshToneDetection(force) {
+      const now = performance.now();
+      if (!force && now - this._lastToneCheckAt < 900) return;
+      this._lastToneCheckAt = now;
+
+      // 1. 页面背景明暗（作用于第 1 层顶边与第 4 层微动）
+      let backdropLight = true;
       const root = document.documentElement;
-      if (!root) return false;
-      const bgTone = root.getAttribute('data-ghb-bg-tone');
-      if (bgTone === 'light') return true;
-      if (bgTone === 'dark') return false;
-      return root.getAttribute('data-ghb-page-theme') !== 'dark';
+      if (root) {
+        const bgTone = root.getAttribute('data-ghb-bg-tone');
+        if (bgTone === 'light') {
+          backdropLight = true;
+        } else if (bgTone === 'dark') {
+          backdropLight = false;
+        } else {
+          backdropLight = root.getAttribute('data-ghb-page-theme') !== 'dark';
+        }
+      }
+
+      // 2. 输入框自身表面明暗（作用于第 2 层内角与第 3 层细边框）
+      let surfaceLight = backdropLight;
+      if (this._inputEl && this._inputEl.isConnected) {
+        try {
+          const bgColor = global.getComputedStyle(this._inputEl).backgroundColor;
+          const parsed = parseRgba(bgColor);
+          if (parsed && parsed.a >= 0.25) {
+            const lum = (0.299 * parsed.r + 0.587 * parsed.g + 0.114 * parsed.b) / 255;
+            surfaceLight = lum >= 0.52;
+          } else if (root) {
+            surfaceLight = root.getAttribute('data-ghb-page-theme') !== 'dark';
+          }
+        } catch (_err) {
+          // 忽略样式计算异常
+        }
+      }
+
+      if (backdropLight !== this._backdropIsLight || surfaceLight !== this._surfaceIsLight) {
+        this._backdropIsLight = backdropLight;
+        this._surfaceIsLight = surfaceLight;
+        this._cornersDirty = true;
+        this._topRimDirty = true;
+        this._rimDirty = true;
+      }
     }
 
     /**
-     * 获取或重建当前背景明暗对应的离屏径向渐变粒子贴图缓存
+     * 读取输入框实时圆角（确保第 2 层内部边角层与第 3 层细边框严丝合缝贴合圆角）
      */
-    _getSprites(isLight) {
-      const tone = isLight ? 'light' : 'dark';
-      if (this._sprites && this._spriteTone === tone) {
-        return this._sprites;
+    _readInputBorderRadius() {
+      let radiusCss = `${this._configRadius}px`;
+      let radiusNum = this._configRadius;
+
+      if (this._inputEl && this._inputEl.isConnected) {
+        try {
+          const cs = global.getComputedStyle(this._inputEl);
+          const tl = parseFloat(cs.borderTopLeftRadius);
+          const tr = parseFloat(cs.borderTopRightRadius);
+          const br = parseFloat(cs.borderBottomRightRadius);
+          const bl = parseFloat(cs.borderBottomLeftRadius);
+          if (Number.isFinite(tl) && tl > 0) {
+            radiusNum = tl;
+            if (
+              Number.isFinite(tr) &&
+              Number.isFinite(br) &&
+              Number.isFinite(bl) &&
+              (Math.abs(tl - tr) > 0.5 || Math.abs(tl - br) > 0.5 || Math.abs(tl - bl) > 0.5)
+            ) {
+              radiusCss = `${tl}px ${tr}px ${br}px ${bl}px`;
+            } else {
+              radiusCss = `${tl}px`;
+            }
+          }
+        } catch (_err) {
+          // 忽略样式读取异常
+        }
       }
 
-      this._spriteTone = tone;
-      if (isLight) {
-        // 浅色护眼背景：使用清透冰蓝白与柔和低饱和蓝紫散景，可见而不脏眼
-        this._sprites = {
-          snowFar: createRadialSprite(
-            'rgba(182, 218, 245, 0.86)',
-            'rgba(156, 206, 242, 0.36)',
-            'rgba(156, 206, 242, 0)',
-            24
-          ),
-          snowNear: createRadialSprite(
-            'rgba(255, 255, 255, 0.96)',
-            'rgba(148, 204, 244, 0.48)',
-            'rgba(148, 204, 244, 0)',
-            32
-          ),
-          star: [
-            createRadialSprite(
-              'rgba(255, 255, 255, 0.92)',
-              'rgba(142, 152, 236, 0.44)',
-              'rgba(142, 152, 236, 0)',
-              32
-            ),
-            createRadialSprite(
-              'rgba(248, 246, 255, 0.9)',
-              'rgba(182, 156, 232, 0.4)',
-              'rgba(182, 156, 232, 0)',
-              32
-            ),
-            createRadialSprite(
-              'rgba(255, 255, 255, 0.95)',
-              'rgba(164, 198, 236, 0.38)',
-              'rgba(164, 198, 236, 0)',
-              32
-            )
-          ]
-        };
-      } else {
-        // 暗色背景：纯净星白与柔雾冰蓝紫散景微光
-        this._sprites = {
-          snowFar: createRadialSprite(
-            'rgba(226, 242, 255, 0.85)',
-            'rgba(196, 224, 250, 0.32)',
-            'rgba(196, 224, 250, 0)',
-            24
-          ),
-          snowNear: createRadialSprite(
-            'rgba(255, 255, 255, 0.98)',
-            'rgba(218, 238, 255, 0.44)',
-            'rgba(218, 238, 255, 0)',
-            32
-          ),
-          star: [
-            createRadialSprite(
-              'rgba(255, 255, 255, 0.94)',
-              'rgba(168, 178, 252, 0.42)',
-              'rgba(168, 178, 252, 0)',
-              32
-            ),
-            createRadialSprite(
-              'rgba(250, 246, 255, 0.92)',
-              'rgba(202, 176, 246, 0.38)',
-              'rgba(202, 176, 246, 0)',
-              32
-            ),
-            createRadialSprite(
-              'rgba(255, 255, 255, 0.96)',
-              'rgba(194, 224, 255, 0.36)',
-              'rgba(194, 224, 255, 0)',
-              32
-            )
-          ]
-        };
-      }
-      return this._sprites;
+      return { radiusCss, radiusNum };
     }
 
     /**
-     * 按当前模式与密度档位平滑增减局部粒子池
+     * 同步四层独立舞台的精确位置、宽高与圆角（绝不触碰输入框原生 overflow）
+     * @param {boolean} forceRadiusCheck
      */
-    _syncParticleCount() {
-      const map = DENSITY_COUNTS[this._effectType];
-      if (!map || this._width < 60) {
-        this._particles = [];
+    _syncStageGeometry(forceRadiusCheck) {
+      if (!this._stageEl) return false;
+      const rect = this._inputRect;
+      if (!rect || rect.width < 80 || rect.height < 36 || rect.top < -MOTION_HEIGHT) {
+        this._stageEl.style.display = 'none';
+        return false;
+      }
+
+      const w = Math.max(80, Math.round(rect.width));
+      const h = Math.max(36, Math.round(rect.height));
+      const left = Math.round(rect.left);
+      const top = Math.round(rect.top);
+      const dpr = Math.min(global.devicePixelRatio || 1, MAX_DPR);
+
+      const sizeChanged = this._stageW !== w || this._stageH !== h || this._dpr !== dpr;
+      if (sizeChanged || forceRadiusCheck) {
+        const { radiusCss, radiusNum } = this._readInputBorderRadius();
+        if (radiusCss !== this._borderRadiusCss || Math.abs(radiusNum - this._borderRadiusNum) > 0.5) {
+          this._borderRadiusCss = radiusCss;
+          this._borderRadiusNum = radiusNum;
+          this._stageEl.style.setProperty('--ghb-fx-radius', radiusCss);
+          this._topRimDirty = true;
+          this._cornersDirty = true;
+        }
+      }
+
+      const geomKey = `${left},${top},${w},${h},${dpr}`;
+      if (this._lastGeometryKey !== geomKey) {
+        this._lastGeometryKey = geomKey;
+        this._stageEl.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        this._stageEl.style.width = `${w}px`;
+        this._stageEl.style.height = `${h}px`;
+      }
+
+      if (sizeChanged) {
+        this._stageW = w;
+        this._stageH = h;
+        this._dpr = dpr;
+
+        resizeCanvas(this._topRimCanvas, this._topRimCtx, w, TOP_RIM_HEIGHT, dpr);
+        resizeCanvas(this._cornersCanvas, this._cornersCtx, w, h, dpr);
+        resizeCanvas(this._motionCanvas, this._motionCtx, w, MOTION_HEIGHT, dpr);
+
+        this._cornersDirty = true;
+        this._topRimDirty = true;
+        this._rimDirty = true;
+      }
+
+      if (this._stageEl.style.display !== 'block') {
+        this._stageEl.style.display = 'block';
+      }
+      return true;
+    }
+
+    /**
+     * 统计当前对话消息条数，温和映射为 0 ~ 1 微积累系数（切到新对话自动清零）
+     * @param {boolean} force
+     */
+    _refreshConversationAccumulation(force) {
+      if (!this._accumEnabled) {
+        if (this._accumulation !== 0) {
+          this._accumulation = 0;
+          this._cornersDirty = true;
+          this._topRimDirty = true;
+          this._rimDirty = true;
+        }
         return;
       }
 
-      const target = map[this._density] || map[1];
+      const now = performance.now();
+      const routeKey = `${global.location ? global.location.pathname : ''}${global.location ? global.location.search : ''}`;
+      const routeChanged = routeKey !== this._lastRouteKey;
+
+      if (!force && !routeChanged && now - this._lastAccumCheckAt < 1200) {
+        return;
+      }
+      this._lastAccumCheckAt = now;
+
+      if (routeChanged) {
+        this._lastRouteKey = routeKey;
+      }
+
+      let count = document.querySelectorAll('user-query, model-response').length;
+      if (count === 0) {
+        count = document.querySelectorAll(
+          '[data-message-author-role="user"], [data-message-author-role="model"]'
+        ).length;
+      }
+
+      // 温和对数饱和映射：0条 -> 0，2条 ≈ 0.25，6条 ≈ 0.54，12条 ≈ 0.78，22+条 -> 1.0
+      const nextAccum =
+        count <= 0 ? 0 : clamp(Math.log1p(count * 0.42) / Math.log1p(22 * 0.42), 0, 1);
+
+      if (
+        count !== this._messageCount ||
+        Math.abs(nextAccum - this._accumulation) > 0.025 ||
+        (routeChanged && count === 0)
+      ) {
+        this._messageCount = count;
+        this._accumulation = nextAccum;
+        this._cornersDirty = true;
+        this._topRimDirty = true;
+        this._rimDirty = true;
+      }
+    }
+
+    _startAccumPoll() {
+      if (this._accumPollTimer !== null) return;
+      this._accumPollTimer = setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        this._refreshToneDetection(false);
+        this._refreshConversationAccumulation(false);
+        if (this._stageW >= 80 && (this._cornersDirty || this._topRimDirty || this._rimDirty)) {
+          this._flushStaticLayers(performance.now() / 1000);
+        }
+      }, ACCUM_POLL_INTERVAL_MS);
+    }
+
+    _stopAccumPoll() {
+      if (this._accumPollTimer !== null) {
+        clearInterval(this._accumPollTimer);
+        this._accumPollTimer = null;
+      }
+    }
+
+    /**
+     * 构造传递给主题渲染函数的统一环境上下文
+     */
+    _buildEnv(nowSec) {
+      return {
+        width: this._stageW,
+        height: this._stageH,
+        topRimHeight: TOP_RIM_HEIGHT,
+        baseY: TOP_RIM_BASE_Y,
+        motionHeight: MOTION_HEIGHT,
+        radius: this._borderRadiusNum,
+        backdropIsLight: this._backdropIsLight,
+        surfaceIsLight: this._surfaceIsLight,
+        accumulation: this._accumEnabled ? this._accumulation : 0,
+        isTyping: this._interactionState === 'typing',
+        burstImpulse: this._burstImpulse,
+        nowSec
+      };
+    }
+
+    /**
+     * 按需刷新第 3 层细边框、第 2 层内部边角与第 1 层静态顶边（脏标记驱动，零冗余绘制）
+     */
+    _flushStaticLayers(nowSec) {
+      if (!this._theme || !this._stageEl || this._stageW < 80) return;
+      const env = this._buildEnv(nowSec);
+
+      // 第 3 层：主题协调细边框（与现有 inputBox.style 和谐兼容）
+      if (this._rimDirty && this._rimEl && typeof this._theme.getRimStyle === 'function') {
+        const rim = this._theme.getRimStyle(env);
+        const hasStrongInputBorder =
+          this._inputBoxStyle === 'starlight' ||
+          this._inputBoxStyle === 'morandi' ||
+          this._inputBoxStyle === 'frost';
+        this._stageEl.setAttribute(
+          'data-ghb-rim-mode',
+          hasStrongInputBorder ? 'harmonized' : 'full'
+        );
+        this._rimEl.style.setProperty('--ghb-fx-rim-outer', rim.outerBorder);
+        this._rimEl.style.setProperty('--ghb-fx-rim-inner', rim.innerBorder);
+        this._rimEl.style.setProperty('--ghb-fx-rim-top-hi', rim.topHighlight);
+        this._rimEl.style.setProperty('--ghb-fx-rim-glow', rim.outerGlow);
+        this._rimEl.style.setProperty('--ghb-fx-rim-tint', rim.innerTint);
+        this._rimDirty = false;
+      }
+
+      // 第 2 层：内部边角微饰（静态/状态变更重绘）
+      if (this._cornersDirty && this._cornersCtx && typeof this._theme.renderInnerCorners === 'function') {
+        this._theme.renderInnerCorners(this._cornersCtx, env);
+        this._cornersDirty = false;
+      }
+
+      // 第 1 层：顶边贴合装饰（静态主题仅在此处按需绘制；动态主题亦由主循环平滑驱动）
+      if (this._topRimDirty && this._topRimCtx && typeof this._theme.renderTopRim === 'function') {
+        this._theme.renderTopRim(this._topRimCtx, env);
+        this._topRimDirty = false;
+      }
+    }
+
+    /**
+     * 按当前主题密度表同步第 4 层粒子数量
+     */
+    _syncParticleCount() {
+      if (!this._theme || !this._theme.motion || this._stageW < 80) {
+        this._particles = [];
+        return;
+      }
+      const counts = this._theme.motion.densityCounts || { 1: 12, 2: 20, 3: 28 };
+      const target = counts[this._density] || counts[1];
+      const env = this._buildEnv(performance.now() / 1000);
+
       while (this._particles.length < target) {
-        this._particles.push(this._spawnParticle(true));
+        this._particles.push(this._theme.motion.spawn(this._stageW, MOTION_HEIGHT, true, env));
       }
       if (this._particles.length > target) {
         this._particles.length = target;
       }
-    }
-
-    /**
-     * 生成单个局部粒子（全部使用局部画布坐标系：x ∈ [0, width], y ∈ [0, 75]）
-     * @param {boolean} initialScatter
-     */
-    _spawnParticle(initialScatter) {
-      const w = Math.max(60, this._width);
-      const h = this._height;
-      const type = this._effectType;
-
-      if (type === 'snow_input') {
-        // 不同景深 0..1：远景细小微弱，近景柔亮微润（半径 1px ~ 2.8px）
-        const depth = Math.random();
-        const r = 1.0 + depth * 1.8;
-        return {
-          x: rand(12, Math.max(20, w - 12)),
-          y: initialScatter ? rand(0, h - 4) : rand(-6, 4),
-          r,
-          depth,
-          vy: 9 + depth * 15,
-          driftAmp: 4 + (1 - depth * 0.4) * 8,
-          driftFreq: rand(0.75, 1.55),
-          phase: rand(0, Math.PI * 2),
-          alpha: 0.34 + depth * 0.46
-        };
-      }
-
-      if (type === 'starlight_input') {
-        // 散景柔光光点：在输入框上沿缓慢明灭上浮，偶发细微星芒
-        const depth = Math.random();
-        return {
-          x: rand(16, Math.max(24, w - 16)),
-          y: initialScatter ? rand(10, h - 4) : h - rand(2, 14),
-          r: 1.5 + depth * 2.5,
-          vy: -(4.5 + depth * 7.5),
-          vx: rand(-2.5, 2.5),
-          phase: rand(0, Math.PI * 2),
-          twinkleSpeed: rand(1.0, 2.1),
-          alpha: 0.28 + depth * 0.42,
-          colorIndex: Math.floor(Math.random() * 3),
-          hasGlint: depth > 0.68 && Math.random() < 0.45
-        };
-      }
-
-      // sakura_input：仅 4~6 片极低饱和半透明浅樱小花瓣，轻缓斜飘消散
-      return {
-        x: initialScatter ? rand(12, Math.max(24, w - 12)) : rand(-10, w * 0.72),
-        y: initialScatter ? rand(6, h - 10) : rand(-4, 16),
-        size: rand(3.4, 5.0),
-        vx: rand(10, 19),
-        vy: rand(6, 13),
-        driftAmp: rand(4, 9),
-        driftFreq: rand(0.8, 1.5),
-        phase: rand(0, Math.PI * 2),
-        rot: rand(0, Math.PI * 2),
-        vRot: rand(-0.9, 0.9),
-        flipPhase: rand(0, Math.PI * 2),
-        flipSpeed: rand(1.0, 1.9),
-        alpha: rand(0.24, 0.42),
-        colorIndex: Math.floor(Math.random() * 3)
-      };
     }
 
     _handleVisibilityChange() {
@@ -506,6 +731,8 @@
         this._stopLoop();
       } else {
         this._lastFrameTs = 0;
+        this._refreshToneDetection(true);
+        this._refreshConversationAccumulation(true);
         this._syncLoopState();
       }
     }
@@ -513,9 +740,9 @@
     _syncLoopState() {
       const shouldRun =
         this._enabled &&
-        this._effectType !== 'none' &&
-        Boolean(this._canvas) &&
-        this._width >= 60 &&
+        Boolean(this._theme) &&
+        Boolean(this._stageEl) &&
+        this._stageW >= 80 &&
         document.visibilityState !== 'hidden';
 
       if (shouldRun) {
@@ -537,7 +764,7 @@
     }
 
     /**
-     * 主动画循环（内置约 30fps 节流，切页或无输入框自动休眠）
+     * 主动画循环（30fps 节流，驱动第 4 层局部微动与第 1 层慢速动态顶边）
      * @param {number} timestamp
      */
     _tick(timestamp) {
@@ -545,9 +772,9 @@
 
       if (
         !this._enabled ||
-        this._effectType === 'none' ||
-        !this._canvas ||
-        this._width < 60 ||
+        !this._theme ||
+        !this._stageEl ||
+        this._stageW < 80 ||
         document.visibilityState === 'hidden'
       ) {
         return;
@@ -563,256 +790,77 @@
         : 0.033;
       this._lastFrameTs = timestamp;
 
-      this._update(dt, timestamp / 1000);
-      this._render();
+      const nowSec = timestamp / 1000;
+
+      // 发送轻颤冲量平滑阻尼衰减（用于竹影轻颤等即时反馈）
+      if (this._burstImpulse > 0.002) {
+        this._burstImpulse *= Math.pow(0.08, dt);
+        if (this._burstImpulse < 0.005) {
+          this._burstImpulse = 0;
+        }
+      }
+
+      const env = this._buildEnv(nowSec);
+
+      // 按需刷新静态脏层（边角、细边框、静态顶边）
+      if (this._rimDirty || this._cornersDirty || this._topRimDirty) {
+        this._flushStaticLayers(nowSec);
+      }
+
+      // 动态内角（如素墨竹影的缓慢微风轻曳与发送轻颤；静态微风降频至 ~15fps 进一步省电）
+      if (
+        this._theme.animatedInnerCorners &&
+        this._cornersCtx &&
+        typeof this._theme.renderInnerCorners === 'function'
+      ) {
+        this._cornerAnimFrameTick = (this._cornerAnimFrameTick + 1) & 1;
+        if (this._burstImpulse > 0.01 || this._cornerAnimFrameTick === 0) {
+          this._theme.renderInnerCorners(this._cornersCtx, env);
+        }
+      }
+
+      // 动态顶边（如春雨微珠凝大、浅夜极光柔纱起伏）
+      if (this._theme.animatedTopRim && this._topRimCtx && typeof this._theme.renderTopRim === 'function') {
+        this._theme.renderTopRim(this._topRimCtx, env);
+      }
+
+      // 第 4 层：局部微动 Canvas（72px 高）
+      const motion = this._theme.motion;
+      if (motion && this._motionCtx) {
+        motion.update(
+          this._particles,
+          this._motionExtras,
+          dt,
+          nowSec,
+          this._stageW,
+          MOTION_HEIGHT,
+          this._speedScale,
+          env
+        );
+        if (this._burstParticles.length > 0 && typeof motion.updateBurst === 'function') {
+          motion.updateBurst(this._burstParticles, dt, nowSec, env);
+        }
+
+        this._motionCtx.clearRect(0, 0, this._stageW, MOTION_HEIGHT);
+        motion.render(
+          this._motionCtx,
+          this._particles,
+          this._motionExtras,
+          nowSec,
+          this._stageW,
+          MOTION_HEIGHT,
+          env
+        );
+        if (this._burstParticles.length > 0 && typeof motion.renderBurst === 'function') {
+          motion.renderBurst(this._motionCtx, this._burstParticles, env);
+        }
+      }
 
       this._rafId = requestAnimationFrame(this._boundLoop);
     }
 
-    /**
-     * 更新局部粒子物理状态
-     * @param {number} dt 秒
-     * @param {number} nowSec 秒级时间
-     */
-    _update(dt, nowSec) {
-      const speed = this._speedScale;
-      const type = this._effectType;
-      const w = this._width;
-      const h = this._height;
-
-      if (type === 'snow_input') {
-        for (let i = 0; i < this._particles.length; i += 1) {
-          const p = this._particles[i];
-          p.y += p.vy * speed * dt;
-          p.x += Math.sin(nowSec * p.driftFreq + p.phase) * p.driftAmp * dt;
-
-          if (p.y > h + 2 || p.x < -8 || p.x > w + 8) {
-            p.x = rand(12, Math.max(20, w - 12));
-            p.y = rand(-5, 3);
-            p.phase = rand(0, Math.PI * 2);
-          }
-        }
-      } else if (type === 'starlight_input') {
-        for (let i = 0; i < this._particles.length; i += 1) {
-          const p = this._particles[i];
-          p.y += p.vy * speed * dt;
-          p.x += (p.vx + Math.sin(nowSec * 0.7 + p.phase) * 2.2) * speed * dt;
-          p.phase += p.twinkleSpeed * dt;
-
-          if (p.y < -4 || p.x < -8 || p.x > w + 8) {
-            p.x = rand(16, Math.max(24, w - 16));
-            p.y = h - rand(2, 12);
-            p.phase = rand(0, Math.PI * 2);
-          }
-        }
-      } else if (type === 'sakura_input') {
-        for (let i = 0; i < this._particles.length; i += 1) {
-          const p = this._particles[i];
-          p.x += (p.vx * speed + Math.sin(nowSec * p.driftFreq + p.phase) * p.driftAmp) * dt;
-          p.y += p.vy * speed * dt;
-          p.rot += p.vRot * dt;
-          p.flipPhase += p.flipSpeed * dt;
-
-          if (p.y > h + 4 || p.x > w + 12) {
-            p.x = rand(-8, w * 0.65);
-            p.y = rand(-4, 14);
-            p.phase = rand(0, Math.PI * 2);
-          }
-        }
-      }
-
-      // 更新发送彩蛋微粒
-      for (let i = this._burstParticles.length - 1; i >= 0; i -= 1) {
-        const b = this._burstParticles[i];
-        b.life += dt;
-        if (b.life >= b.maxLife) {
-          this._burstParticles.splice(i, 1);
-          continue;
-        }
-        const drag = Math.pow(0.28, dt);
-        b.vx *= drag;
-        b.vy = b.vy * drag + (b.kind === 'starlight_input' ? -8 : 18) * dt;
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
-        b.rot += b.vRot * dt;
-      }
-    }
-
-    /**
-     * 渲染单帧局部微效
-     */
-    _render() {
-      const ctx = this._ctx;
-      if (!ctx) return;
-
-      ctx.clearRect(0, 0, this._width, this._height);
-      const isLight = this._isLightBackdrop();
-      const sprites = this._getSprites(isLight);
-      const type = this._effectType;
-
-      if (type === 'snow_input') {
-        this._renderInputSnow(ctx, sprites);
-      } else if (type === 'starlight_input') {
-        this._renderInputStarlight(ctx, sprites, isLight);
-      } else if (type === 'sakura_input') {
-        this._renderInputSakura(ctx, isLight);
-      }
-
-      if (this._burstParticles.length > 0) {
-        this._renderBurstParticles(ctx, sprites, isLight);
-      }
-    }
-
-    /**
-     * 模式 1：冬日微雪尘（径向柔光雪点，不同景深，触达输入框上沿平滑消融）
-     */
-    _renderInputSnow(ctx, sprites) {
-      const h = this._height;
-      const meltStart = h - 20;
-      const meltRange = 20;
-
-      for (let i = 0; i < this._particles.length; i += 1) {
-        const p = this._particles[i];
-        const fadeIn = Math.min(1, Math.max(0, (p.y + 4) / 18));
-        const fadeOut = p.y > meltStart ? Math.max(0, 1 - (p.y - meltStart) / meltRange) : 1;
-        const alpha = p.alpha * fadeIn * fadeOut;
-        if (alpha <= 0.015) continue;
-
-        const sprite = p.depth > 0.52 ? sprites.snowNear : sprites.snowFar;
-        if (!sprite) continue;
-
-        // 柔光外晕半径约为核心的 2.6 倍，触沿时轻微收拢消融
-        const drawRadius = p.r * (0.75 + 0.25 * fadeOut) * 2.55;
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(sprite, p.x - drawRadius, p.y - drawRadius, drawRadius * 2, drawRadius * 2);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    /**
-     * 模式 2：柔光星尘（蓝紫/星白低饱和散景微光光点，缓慢明灭上浮，偶伴极细微半透明星芒）
-     */
-    _renderInputStarlight(ctx, sprites, isLight) {
-      const h = this._height;
-      const glintColor = isLight ? '146, 158, 238' : '236, 240, 255';
-
-      for (let i = 0; i < this._particles.length; i += 1) {
-        const p = this._particles[i];
-        const topFade = Math.min(1, Math.max(0, p.y / 22));
-        const bottomFade = Math.min(1, Math.max(0, (h - p.y) / 12));
-        const twinkle = 0.24 + 0.76 * (0.5 + 0.5 * Math.sin(p.phase));
-        const alpha = p.alpha * twinkle * topFade * bottomFade;
-        if (alpha <= 0.015) continue;
-
-        const sprite = sprites.star[p.colorIndex % sprites.star.length];
-        if (sprite) {
-          const haloRadius = p.r * (2.6 + twinkle * 0.8);
-          ctx.globalAlpha = alpha;
-          ctx.drawImage(sprite, p.x - haloRadius, p.y - haloRadius, haloRadius * 2, haloRadius * 2);
-        }
-
-        // 仅在呼吸亮度波峰附近偶发极细微半透明星芒细丝，去掉扁平贴纸感
-        if (p.hasGlint && twinkle > 0.82) {
-          const glintStrength = ((twinkle - 0.82) / 0.18) * alpha * 0.62;
-          const arm = p.r * 2.3;
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = `rgba(${glintColor}, ${glintStrength.toFixed(3)})`;
-          ctx.lineWidth = 0.75;
-          ctx.beginPath();
-          ctx.moveTo(p.x - arm, p.y);
-          ctx.lineTo(p.x + arm, p.y);
-          ctx.moveTo(p.x, p.y - arm);
-          ctx.lineTo(p.x, p.y + arm);
-          ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    /**
-     * 模式 3：微风浅樱（仅 4~6 片极低饱和半透明小花瓣，在局部区域轻缓飘过消散）
-     */
-    _renderInputSakura(ctx, isLight) {
-      const h = this._height;
-      const palette = isLight
-        ? ['224, 158, 182', '218, 166, 188', '232, 174, 194']
-        : ['242, 194, 212', '246, 208, 222', '234, 182, 202'];
-
-      for (let i = 0; i < this._particles.length; i += 1) {
-        const p = this._particles[i];
-        const fadeIn = Math.min(1, Math.max(0, (p.y + 4) / 14));
-        const fadeOut = p.y > h - 18 ? Math.max(0, (h - p.y) / 18) : 1;
-        const alpha = p.alpha * fadeIn * fadeOut;
-        if (alpha <= 0.015) continue;
-
-        const scaleY = 0.42 + 0.58 * Math.abs(Math.cos(p.flipPhase));
-        const rgb = palette[p.colorIndex % palette.length];
-        this._drawSoftPetal(ctx, p.x, p.y, p.size, p.rot, scaleY, rgb, alpha);
-      }
-    }
-
-    /**
-     * 绘制极低饱和半透明柔润小花瓣（带微弱渐变，避免硬纸片贴纸感）
-     */
-    _drawSoftPetal(ctx, x, y, size, rot, scaleY, rgb, alpha) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.scale(1, scaleY);
-
-      const grad = ctx.createLinearGradient(0, -size, 0, size);
-      grad.addColorStop(0, `rgba(${rgb}, ${(alpha * 0.95).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(255, 245, 248, ${(alpha * 0.42).toFixed(3)})`);
-
-      ctx.beginPath();
-      ctx.moveTo(0, -size);
-      ctx.bezierCurveTo(size * 0.78, -size * 0.55, size * 0.82, size * 0.5, 0, size);
-      ctx.bezierCurveTo(-size * 0.82, size * 0.5, -size * 0.78, -size * 0.55, 0, -size);
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.restore();
-    }
-
-    /**
-     * 渲染发送消息时局部上沿的轻互动柔光微粒
-     */
-    _renderBurstParticles(ctx, sprites, isLight) {
-      const sakuraRgb = isLight ? '224, 158, 182' : '244, 198, 214';
-
-      for (let i = 0; i < this._burstParticles.length; i += 1) {
-        const b = this._burstParticles[i];
-        const progress = b.life / b.maxLife;
-        const alpha = Math.max(0, (1 - progress) * (1 - progress) * 0.72);
-        if (alpha <= 0.015) continue;
-
-        if (b.kind === 'sakura_input') {
-          this._drawSoftPetal(ctx, b.x, b.y, b.r, b.rot, 0.72, sakuraRgb, alpha * 0.85);
-        } else if (b.kind === 'starlight_input') {
-          const sprite = sprites.star[b.colorIndex % sprites.star.length];
-          if (sprite) {
-            const drawR = b.r * (2.4 - progress * 0.7);
-            ctx.globalAlpha = alpha;
-            ctx.drawImage(sprite, b.x - drawR, b.y - drawR, drawR * 2, drawR * 2);
-          }
-        } else {
-          const sprite = sprites.snowNear;
-          if (sprite) {
-            const drawR = b.r * (2.3 - progress * 0.6);
-            ctx.globalAlpha = alpha;
-            ctx.drawImage(sprite, b.x - drawR, b.y - drawR, drawR * 2, drawR * 2);
-          }
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    /**
-     * 销毁粒子引擎并彻底释放节点与监听
-     */
     destroy() {
-      this._unmountCanvas();
+      this._unmountStage();
     }
   }
 

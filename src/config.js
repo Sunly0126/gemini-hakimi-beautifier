@@ -319,33 +319,68 @@
     })
   ]);
 
-  /** 4 种输入框局部氛围微效定义（已移除全屏干扰粒子，严格限定输入框上沿局部区域） */
-  const EFFECT_TYPES = Object.freeze([
+  /** 输入框四层美学氛围主题表（数据驱动：新增主题只需向此数组与 input-fx-themes.js 追加即可） */
+  const INPUT_FX_THEMES = Object.freeze([
     Object.freeze({
       id: 'none',
       name: '关闭特效',
-      desc: '直接卸载画布并停止动画帧，彻底零开销',
+      tag: '零开销',
+      desc: '直接卸载四层美学画布与监听，彻底零性能开销',
+      swatch: 'linear-gradient(135deg, #3c424d 0%, #252930 100%)',
       preview: 'linear-gradient(135deg, #3c424d 0%, #252930 100%)'
     }),
     Object.freeze({
-      id: 'snow_input',
-      name: '冬日微雪尘',
-      desc: '默认推荐：输入框上沿径向柔光细雪点，随微风缓落并触沿平滑消融',
-      preview: 'linear-gradient(135deg, #74C7F2 0%, #E6F7FF 100%)'
+      id: 'frost_snow',
+      name: '冬日窗霜飘雪',
+      tag: '推荐 · 窗霜',
+      desc: '两头收尖的薄积雪顶带、左右四角细腻树枝状窗霜冰晶与上沿轻缓细雪尘，深浅底色自动适配',
+      swatch: 'linear-gradient(135deg, #8BB8D9 0%, #D9EAF7 56%, #EEF6FC 100%)',
+      preview: 'linear-gradient(135deg, #8BB8D9 0%, #D9EAF7 56%, #EEF6FC 100%)'
     }),
     Object.freeze({
-      id: 'starlight_input',
-      name: '柔光星尘',
-      desc: '低饱和蓝紫/星白散景微光缓慢明灭上浮，偶伴极细微半透明星芒',
-      preview: 'linear-gradient(135deg, #8F8BFF 0%, #DCE4FF 100%)'
+      id: 'spring_rain',
+      name: '春雨雾窗 · 凝露',
+      tag: '雾窗 · 水珠',
+      desc: '青灰水润边线悬垂透明微珠、四角薄雾折射凝露，配极淡斜向雨丝与落沿微涟漪',
+      swatch: 'linear-gradient(135deg, #7FA3A8 0%, #C6DCDE 56%, #E8F1F2 100%)',
+      preview: 'linear-gradient(135deg, #7FA3A8 0%, #C6DCDE 56%, #E8F1F2 100%)'
     }),
     Object.freeze({
-      id: 'sakura_input',
-      name: '微风浅樱',
-      desc: '仅 4~6 片极低饱和半透明小花瓣，在输入框局部轻缓飘过消散',
-      preview: 'linear-gradient(135deg, #E8A6BE 0%, #F8E1EA 100%)'
+      id: 'starlight_mist',
+      name: '浅夜星雾 · 极光',
+      tag: '柔纱 · 星尘',
+      desc: '雾紫与浅青蓝柔纱微光带、极细星座连线与银白新月弧，伴针尖微光星尘缓慢呼吸上浮',
+      swatch: 'linear-gradient(135deg, #8B88C6 0%, #8CB8CA 56%, #DDE6F5 100%)',
+      preview: 'linear-gradient(135deg, #8B88C6 0%, #8CB8CA 56%, #DDE6F5 100%)'
+    }),
+    Object.freeze({
+      id: 'sakura_letter',
+      name: '落樱微风 · 花笺',
+      tag: '花笺 · 落樱',
+      desc: '一角淡彩花枝剪影与静卧落瓣、茶粉水彩内晕配手账双细边，3~5 片微瓣带立体翻转轻掠',
+      swatch: 'linear-gradient(135deg, #C7A2A0 0%, #E7CDD0 56%, #F6ECEA 100%)',
+      preview: 'linear-gradient(135deg, #C7A2A0 0%, #E7CDD0 56%, #F6ECEA 100%)'
+    }),
+    Object.freeze({
+      id: 'ink_bamboo',
+      name: '素墨竹影 · 云烟',
+      tag: '水墨 · 云烟',
+      desc: '上沿远山淡墨脊、一角微风轻曳的水墨细竹叶与宣纸墨晕，薄烟云气横向缓移、发送时竹影轻颤',
+      swatch: 'linear-gradient(135deg, #6E7F7D 0%, #B4C0BC 56%, #E5E9E6 100%)',
+      preview: 'linear-gradient(135deg, #6E7F7D 0%, #B4C0BC 56%, #E5E9E6 100%)'
+    }),
+    Object.freeze({
+      id: 'autumn_sun',
+      name: '初秋暖阳 · 碎叶',
+      tag: '暖阳 · 碎叶',
+      desc: '顶沿静卧焦糖浅杏小落叶、角落斜洒斑驳午后暖阳光斑与香槟双细边，逆光暖金微尘缓缓浮动',
+      swatch: 'linear-gradient(135deg, #BE956C 0%, #DEC3A2 56%, #F3E8D8 100%)',
+      preview: 'linear-gradient(135deg, #BE956C 0%, #DEC3A2 56%, #F3E8D8 100%)'
     })
   ]);
+
+  /** 兼容旧引用别名 */
+  const EFFECT_TYPES = INPUT_FX_THEMES;
 
   /** 粒子密度档位标签（1=低，2=中，3=高） */
   const EFFECT_DENSITY_LABELS = Object.freeze({
@@ -500,14 +535,16 @@
       glowIntensity: 55
     }),
 
-    /** 区块 3.5：阶段 2.6 —— 输入框局部氛围微效 */
+    /** 区块 3.5：阶段 2.7 —— 输入框四层美学氛围主题 */
     effects: Object.freeze({
-      /** 氛围类型：'none' | 'snow_input'（默认推荐） | 'starlight_input' | 'sakura_input' */
-      type: 'snow_input',
+      /** 氛围主题 ID：'none' | 'frost_snow'（默认推荐） | 'spring_rain' | 'starlight_mist' */
+      type: 'frost_snow',
       /** 粒子密度：1（低，默认） | 2（中） | 3（高） */
       density: 1,
-      /** 飘落速度百分比（30 ~ 200，默认 100 即 1.0x） */
-      speed: 100
+      /** 飘落/微动速度百分比（30 ~ 200，默认 100 即 1.0x） */
+      speed: 100,
+      /** 随对话微积累（默认开启：对话越长，积雪/凝露/星尘微幅丰富，新对话自动清零） */
+      conversationAccumulation: true
     }),
 
     /** 区块 4：预留给阶段 3/4 —— 桌宠模块 */
@@ -813,20 +850,19 @@
       base.inputBox.glowIntensity
     );
 
-    // 规范化 effects 区块（仅保留 4 个局部模式，自动迁移旧版全屏模式值）
+    // 规范化 effects 区块（动态校验 INPUT_FX_THEMES，并兼容旧版主题 ID 自动无损映射）
     const rawEffects = raw.effects && typeof raw.effects === 'object' ? raw.effects : {};
     const legacyEffectMap = {
-      snow_full: 'snow_input',
-      starlight: 'starlight_input',
-      sakura: 'sakura_input'
+      snow_full: 'frost_snow',
+      snow_input: 'frost_snow',
+      starlight: 'starlight_mist',
+      starlight_input: 'starlight_mist',
+      sakura: 'sakura_letter',
+      sakura_input: 'sakura_letter'
     };
     const mappedType = legacyEffectMap[rawEffects.type] || rawEffects.type;
-    if (
-      mappedType === 'none' ||
-      mappedType === 'snow_input' ||
-      mappedType === 'starlight_input' ||
-      mappedType === 'sakura_input'
-    ) {
+    const validThemeIds = new Set(INPUT_FX_THEMES.map((item) => item.id));
+    if (typeof mappedType === 'string' && validThemeIds.has(mappedType)) {
       base.effects.type = mappedType;
     }
     base.effects.density = clampNumber(
@@ -841,6 +877,9 @@
       LIMITS.effectSpeed.max,
       base.effects.speed
     );
+    if (typeof rawEffects.conversationAccumulation === 'boolean') {
+      base.effects.conversationAccumulation = rawEffects.conversationAccumulation;
+    }
 
     // 透传阶段 3/4 预留区块（保持未来阶段兼容）
     if (raw.pet && typeof raw.pet === 'object') {
@@ -891,6 +930,7 @@
     SIDEBAR_PRESETS,
     INPUT_BOX_STYLES,
     BORDER_COLOR_PRESETS,
+    INPUT_FX_THEMES,
     EFFECT_TYPES,
     EFFECT_DENSITY_LABELS,
     DEFAULT_FAB_POSITION,
