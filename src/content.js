@@ -22,6 +22,7 @@
   const DomLocator = GHB.DomLocator;
   const ThemeEngine = GHB.ThemeEngine;
   const EffectsEngine = GHB.EffectsEngine;
+  const PetEngine = GHB.PetEngine;
   const PanelUI = GHB.PanelUI;
 
   let currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
@@ -34,15 +35,17 @@
 
   const themeEngine = new ThemeEngine();
   const effectsEngine = new EffectsEngine();
+  const petEngine = new PetEngine();
   const domLocator = new DomLocator();
 
   /**
-   * 统一将配置应用到主题引擎与局部氛围微效引擎
+   * 统一将配置应用到主题引擎、局部氛围微效引擎与桌宠引擎
    * @param {ReturnType<typeof Config.normalizeConfig>} config
    */
   function applyAllEngines(config) {
     themeEngine.apply(config);
     effectsEngine.apply(config);
+    petEngine.apply(config);
   }
 
   /**
@@ -193,6 +196,7 @@
       onConfigChange: handleLocalConfigChange,
       onWallpaperChange: handleWallpaperChange,
       onNeedWallpaper: ensureWallpaperLoaded,
+      onPreviewPetAction: (actionId) => petEngine.previewAction(actionId),
       onReset: handleResetConfig
     });
     panelUI.mount();
@@ -300,11 +304,23 @@
   async function bootstrap() {
     themeEngine.init();
     effectsEngine.init();
+    petEngine.init();
 
-    // 绑定输入框定位变化（驱动边框目标标记与四层氛围美学舞台实时贴合）
+    // 鼠标沿输入框上沿慢拖桌宠后，同步持久化水平微调偏移并刷新面板滑块
+    petEngine.setOffsetXChangeHandler((nextOffsetX) => {
+      const draft = Config.deepClone(currentConfig);
+      draft.pet.offsetX = nextOffsetX;
+      handleLocalConfigChange(draft, { persistImmediate: true });
+      if (panelUI) {
+        panelUI.setConfig(currentConfig);
+      }
+    });
+
+    // 绑定输入框定位变化（驱动边框目标标记、四层氛围美学舞台与猫娘桌宠实时贴合）
     domLocator.onInputBoxChange(({ element, rect }) => {
       themeEngine.setInputBoxTarget(element);
       effectsEngine.setInputBox(element, rect);
+      petEngine.setInputBox(element, rect);
       if (panelUI) {
         panelUI.setLocatorStatus({
           located: Boolean(element),
@@ -317,6 +333,7 @@
     domLocator.onStateChange((state) => {
       themeEngine.setInteractionState(state);
       effectsEngine.setInteractionState(state);
+      petEngine.setInteractionState(state);
       if (panelUI) {
         panelUI.setLocatorStatus({ state });
       }
@@ -349,10 +366,11 @@
       mountPanel();
     }
 
-    // 预留运行时接口：阶段 3/4 桌宠模块可直接通过 domLocator 订阅挂载
+    // 运行时模块索引
     GHB.runtime = {
       themeEngine,
       effectsEngine,
+      petEngine,
       domLocator,
       getPanelUI: () => panelUI,
       getConfig: () => Config.deepClone(currentConfig)

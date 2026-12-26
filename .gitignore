@@ -1,0 +1,7 @@
+# 体积较大的本地视频与精灵图桌宠素材（不纳入 Git 追踪）
+assets/pet/
+
+# 系统与编辑器临时文件
+.DS_Store
+Thumbs.db
+*.log

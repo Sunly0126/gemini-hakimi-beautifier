@@ -389,6 +389,60 @@
     3: '高'
   });
 
+  /** 桌宠停靠位置选项（默认靠右，避开左侧输入视线） */
+  const PET_POSITIONS = Object.freeze([
+    Object.freeze({ id: 'left', name: '靠左' }),
+    Object.freeze({ id: 'center', name: '居中' }),
+    Object.freeze({ id: 'right', name: '靠右' })
+  ]);
+
+  /** 桌宠尺寸快捷档（16:9 高度基准：迷你 130 / 标准 180 / 大号 240） */
+  const PET_SIZE_PRESETS = Object.freeze([
+    Object.freeze({ id: 'mini', name: '迷你 130', sizePx: 130 }),
+    Object.freeze({ id: 'standard', name: '标准 180', sizePx: 180 }),
+    Object.freeze({ id: 'large', name: '大号 240', sizePx: 240 })
+  ]);
+
+  /** 桌宠动作倍速快捷档（1.0x 原速 / 1.3x 灵动 / 1.6x 活泼） */
+  const PET_SPEED_PRESETS = Object.freeze([
+    Object.freeze({ id: 'normal', name: '1.0x 原速', rate: 1.0 }),
+    Object.freeze({ id: 'lively', name: '1.3x 灵动', rate: 1.3 }),
+    Object.freeze({ id: 'energetic', name: '1.6x 活泼', rate: 1.6 })
+  ]);
+
+  /** 真实扫描到的 VP9-Alpha WebM 桌宠动作清单（对应 assets/pet/webm/*.webm） */
+  const PET_ANIMATIONS = Object.freeze([
+    Object.freeze({ id: 'idle', file: 'idle.webm', label: '待机呼吸 (idle)', category: 'core' }),
+    Object.freeze({ id: 'work_wait', file: 'work_wait.webm', label: '专注倾听 (work_wait)', category: 'work' }),
+    Object.freeze({ id: 'work_think', file: 'work_think.webm', label: '认真思考 (work_think)', category: 'work' }),
+    Object.freeze({ id: 'work_tool', file: 'work_tool.webm', label: '翻查资料 (work_tool)', category: 'work' }),
+    Object.freeze({ id: 'work_result', file: 'work_result.webm', label: '整理结果 (work_result)', category: 'work' }),
+    Object.freeze({ id: 'work_success', file: 'work_success.webm', label: '完成庆祝 (work_success)', category: 'work' }),
+    Object.freeze({ id: 'work_error', file: 'work_error.webm', label: '疑惑呆住 (work_error)', category: 'work' }),
+    Object.freeze({ id: 'click_happy', file: 'click_happy.webm', label: '开心笑颜 (click_happy)', category: 'click' }),
+    Object.freeze({ id: 'click_shy', file: 'click_shy.webm', label: '害羞捂脸 (click_shy)', category: 'click' }),
+    Object.freeze({ id: 'click_tickle', file: 'click_tickle.webm', label: '怕痒扭扭 (click_tickle)', category: 'click' }),
+    Object.freeze({ id: 'click_tsundere', file: 'click_tsundere.webm', label: '傲娇撇嘴 (click_tsundere)', category: 'click' }),
+    Object.freeze({ id: 'click_wave', file: 'click_wave.webm', label: '挥手问好 (click_wave)', category: 'click' }),
+    Object.freeze({ id: 'eat_token', file: 'eat_token.webm', label: '偷吃 Token (eat_token)', category: 'ambient' }),
+    Object.freeze({ id: 'drag', file: 'drag.webm', label: '拎起拖拽 (drag)', category: 'drag' }),
+    Object.freeze({ id: 'move_step', file: 'move_step.webm', label: '轻步挪动 (move_step)', category: 'ambient' }),
+    Object.freeze({ id: 'move_crab', file: 'move_crab.webm', label: '螃蟹横步 (move_crab)', category: 'ambient' }),
+    Object.freeze({ id: 'move_run', file: 'move_run.webm', label: '活力小跑 (move_run)', category: 'ambient' }),
+    Object.freeze({ id: 'turn', file: 'turn.webm', label: '轻盈转身 (turn)', category: 'ambient' })
+  ]);
+
+  /** 真实扫描到的轻萌互动音效清单（对应 assets/pet/sounds/*.wav） */
+  const PET_SOUNDS = Object.freeze([
+    'alert.wav',
+    'bonk.wav',
+    'hiss.wav',
+    'land.wav',
+    'nom.wav',
+    'nya.wav',
+    'palm.wav'
+  ]);
+
   /** 各滑块参数范围常量 */
   const LIMITS = Object.freeze({
     blurPx: Object.freeze({ min: 0, max: 24 }),
@@ -406,10 +460,14 @@
     inputBorderRadius: Object.freeze({ min: 16, max: 36 }),
     inputGlowIntensity: Object.freeze({ min: 0, max: 100 }),
     effectDensity: Object.freeze({ min: 1, max: 3 }),
-    effectSpeed: Object.freeze({ min: 30, max: 200 })
+    effectSpeed: Object.freeze({ min: 30, max: 200 }),
+    petSizePx: Object.freeze({ min: 100, max: 280 }),
+    petOffsetX: Object.freeze({ min: -260, max: 260 }),
+    petOffsetY: Object.freeze({ min: -60, max: 40 }),
+    petPlaybackRate: Object.freeze({ min: 0.8, max: 2.0 })
   });
 
-  /** 面板模块注册表元信息（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 2.5 氛围特效，预留阶段 3/4 小桌宠） */
+  /** 面板模块注册表元信息（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 2.5 氛围特效 + 阶段 3 小桌宠） */
   const PANEL_SECTIONS = Object.freeze([
     Object.freeze({
       id: 'background',
@@ -433,8 +491,7 @@
       id: 'pet',
       title: '小桌宠',
       stage: 3,
-      enabled: false,
-      placeholder: '阶段 3/4 扩展预留模块：页面互动桌宠配置'
+      enabled: true
     })
   ]);
 
@@ -547,8 +604,27 @@
       conversationAccumulation: true
     }),
 
-    /** 区块 4：预留给阶段 3/4 —— 桌宠模块 */
-    pet: Object.freeze({})
+    /** 区块 4：原生 VP9-Alpha 透明 WebM Gemini 娘桌宠 */
+    pet: Object.freeze({
+      /** 是否显示 Gemini 娘桌宠（总开关，默认开启） */
+      enabled: true,
+      /** 16:9 渲染高度（100 ~ 280 px，默认 175px，宽度按 16:9 自动等比展开） */
+      sizePx: 175,
+      /** 水平停靠位置：'left' | 'center' | 'right'（默认靠右，避开左侧打字视线） */
+      position: 'right',
+      /** 水平微调偏移（-260 ~ +260 px，默认 0px；同步支持鼠标拖动微调） */
+      offsetX: 0,
+      /** 垂直贴合微调（-60 ~ +40 px，默认 -16px：负值下沉抵消 16:9 底部透明留白，正值上抬） */
+      offsetY: -16,
+      /** 动作播放倍速（0.8 ~ 2.0，步长 0.05，默认 1.3x 灵动） */
+      playbackRate: 1.3,
+      /** 水平镜像翻转（默认 false） */
+      flipX: false,
+      /** 勿扰模式（开启后暂停自主随机闲逛动作，仅响应 AI 状态与主动点击，默认 false） */
+      doNotDisturb: false,
+      /** 互动音效开关（默认关闭，避免在安静环境突然出声） */
+      soundEnabled: false
+    })
   });
 
   /**
@@ -881,9 +957,54 @@
       base.effects.conversationAccumulation = rawEffects.conversationAccumulation;
     }
 
-    // 透传阶段 3/4 预留区块（保持未来阶段兼容）
-    if (raw.pet && typeof raw.pet === 'object') {
-      base.pet = deepClone(raw.pet);
+    // 规范化 pet 区块（原生 VP9-Alpha 透明 WebM 桌宠配置，并兼容旧版 scale 字段平滑迁移）
+    const rawPet = raw.pet && typeof raw.pet === 'object' ? raw.pet : {};
+    if (typeof rawPet.enabled === 'boolean') {
+      base.pet.enabled = rawPet.enabled;
+    }
+    const rawSizePx =
+      rawPet.sizePx !== undefined
+        ? rawPet.sizePx
+        : Number.isFinite(Number(rawPet.scale))
+          ? Math.round((Number(rawPet.scale) / 100) * base.pet.sizePx)
+          : base.pet.sizePx;
+    base.pet.sizePx = clampNumber(
+      rawSizePx,
+      LIMITS.petSizePx.min,
+      LIMITS.petSizePx.max,
+      base.pet.sizePx
+    );
+    if (rawPet.position === 'left' || rawPet.position === 'center' || rawPet.position === 'right') {
+      base.pet.position = rawPet.position;
+    }
+    base.pet.offsetX = clampNumber(
+      rawPet.offsetX,
+      LIMITS.petOffsetX.min,
+      LIMITS.petOffsetX.max,
+      base.pet.offsetX
+    );
+    base.pet.offsetY = clampNumber(
+      rawPet.offsetY,
+      LIMITS.petOffsetY.min,
+      LIMITS.petOffsetY.max,
+      base.pet.offsetY
+    );
+    const rawRate = Number(rawPet.playbackRate);
+    if (Number.isFinite(rawRate)) {
+      const clampedRate = Math.min(
+        LIMITS.petPlaybackRate.max,
+        Math.max(LIMITS.petPlaybackRate.min, rawRate)
+      );
+      base.pet.playbackRate = Math.round(clampedRate * 20) / 20;
+    }
+    if (typeof rawPet.flipX === 'boolean') {
+      base.pet.flipX = rawPet.flipX;
+    }
+    if (typeof rawPet.doNotDisturb === 'boolean') {
+      base.pet.doNotDisturb = rawPet.doNotDisturb;
+    }
+    if (typeof rawPet.soundEnabled === 'boolean') {
+      base.pet.soundEnabled = rawPet.soundEnabled;
     }
 
     return base;
@@ -933,6 +1054,11 @@
     INPUT_FX_THEMES,
     EFFECT_TYPES,
     EFFECT_DENSITY_LABELS,
+    PET_POSITIONS,
+    PET_SIZE_PRESETS,
+    PET_SPEED_PRESETS,
+    PET_ANIMATIONS,
+    PET_SOUNDS,
     DEFAULT_FAB_POSITION,
     LIMITS,
     PANEL_SECTIONS,

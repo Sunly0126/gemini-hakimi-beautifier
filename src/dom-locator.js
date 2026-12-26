@@ -52,6 +52,22 @@
 
   const STOP_BUTTON_COMBINED_SELECTOR = STOP_BUTTON_SELECTORS.join(', ');
 
+  /** “发送消息”按钮语义特征选择器（用于发消息瞬间 0ms 乐观切入 thinking） */
+  const SEND_BUTTON_SELECTORS = Object.freeze([
+    'button.send-button',
+    'button[aria-label*="Send" i]',
+    'button[aria-label*="发送"]',
+    'button[mattooltip*="Send" i]',
+    'button[mattooltip*="发送"]',
+    'button[data-test-id*="send" i]',
+    '[role="button"][aria-label*="Send" i]',
+    '[role="button"][aria-label*="发送"]',
+    'button mat-icon[fonticon="send"]',
+    'button mat-icon[data-mat-icon-name="send"]'
+  ]);
+
+  const SEND_BUTTON_COMBINED_SELECTOR = SEND_BUTTON_SELECTORS.join(', ');
+
   /** MutationObserver 回调最小节流间隔（ms） */
   const MUTATION_THROTTLE_MS = 200;
   /** 触发坐标同步的最小像素阈值，避免亚像素抖动引起无效重绘 */
@@ -60,6 +76,8 @@
   const TYPING_IDLE_DELAY_MS = 1500;
   /** 思考结束触发 delivered 后回落 idle 的超时时间（ms） */
   const DELIVERED_IDLE_DELAY_MS = 3000;
+  /** 发送瞬间乐观切入 thinking 后，若未检测到真正生成的自动回落超时（ms） */
+  const OPTIMISTIC_THINKING_TTL_MS = 2500;
 
   /**
    * 读取元素可视区域快照
@@ -137,11 +155,15 @@
       this._settleTimer = null;
       this._typingTimer = null;
       this._deliveredTimer = null;
+      this._optimisticThinkingUntil = 0;
+      this._optimisticThinkingTimer = null;
 
       this._boundScheduleResize = () => this._scheduleRefresh('resize', true);
       this._boundFocusIn = (e) => this._handleFocusIn(e);
       this._boundFocusOut = (e) => this._handleFocusOut(e);
       this._boundInputActivity = (e) => this._handleInputActivity(e);
+      this._boundKeyDown = (e) => this._handleKeyDown(e);
+      this._boundClick = (e) => this._handleClick(e);
     }
 
     /**
@@ -185,10 +207,12 @@
       global.addEventListener('resize', this._boundScheduleResize, { passive: true });
       global.addEventListener('popstate', this._boundScheduleResize, { passive: true });
 
-      // 文档级事件委托监听输入交互，天然免疫 SPA 节点重建
+      // 文档级事件委托监听输入与发送交互，天然免疫 SPA 节点重建
       document.addEventListener('focusin', this._boundFocusIn, true);
       document.addEventListener('focusout', this._boundFocusOut, true);
       document.addEventListener('input', this._boundInputActivity, true);
+      document.addEventListener('keydown', this._boundKeyDown, true);
+      document.addEventListener('click', this._boundClick, true);
     }
 
     /**
@@ -215,13 +239,18 @@
       clearTimeout(this._settleTimer);
       clearTimeout(this._typingTimer);
       clearTimeout(this._deliveredTimer);
+      clearTimeout(this._optimisticThinkingTimer);
       this._mutationThrottleTimer = null;
+      this._optimisticThinkingUntil = 0;
+      this._optimisticThinkingTimer = null;
 
       global.removeEventListener('resize', this._boundScheduleResize);
       global.removeEventListener('popstate', this._boundScheduleResize);
       document.removeEventListener('focusin', this._boundFocusIn, true);
       document.removeEventListener('focusout', this._boundFocusOut, true);
       document.removeEventListener('input', this._boundInputActivity, true);
+      document.removeEventListener('keydown', this._boundKeyDown, true);
+      document.removeEventListener('click', this._boundClick, true);
     }
 
     /**
@@ -564,6 +593,7 @@
       const isThinking = this._detectThinkingNow();
 
       if (isThinking) {
+        this._clearOptimisticThinking();
         clearTimeout(this._typingTimer);
         clearTimeout(this._deliveredTimer);
         this._setState('thinking');
@@ -571,6 +601,11 @@
       }
 
       if (this._state === 'thinking') {
+        // 发送后的 2.5s 乐观等待期内，等待“停止生成”按钮渲染出来，不提前误判 delivered
+        if (performance.now() < this._optimisticThinkingUntil) {
+          return;
+        }
+        this._clearOptimisticThinking();
         this._setState('delivered');
         clearTimeout(this._deliveredTimer);
         this._deliveredTimer = setTimeout(() => {
@@ -579,6 +614,108 @@
           }
         }, DELIVERED_IDLE_DELAY_MS);
       }
+    }
+
+    /**
+     * 清理发送瞬时的乐观思考等待态
+     */
+    _clearOptimisticThinking() {
+      this._optimisticThinkingUntil = 0;
+      clearTimeout(this._optimisticThinkingTimer);
+      this._optimisticThinkingTimer = null;
+    }
+
+    /**
+     * 发消息瞬间（0ms）乐观切入 thinking；若 2.5 秒后仍未检测到真正生成则温和回落 idle
+     */
+    _triggerOptimisticThinking() {
+      if (this._state === 'thinking' && this._detectThinkingNow()) {
+        return;
+      }
+
+      clearTimeout(this._typingTimer);
+      clearTimeout(this._deliveredTimer);
+      this._optimisticThinkingUntil = performance.now() + OPTIMISTIC_THINKING_TTL_MS;
+      this._setState('thinking');
+
+      clearTimeout(this._optimisticThinkingTimer);
+      this._optimisticThinkingTimer = setTimeout(() => {
+        this._optimisticThinkingTimer = null;
+        this._optimisticThinkingUntil = 0;
+        if (this._state === 'thinking' && !this._detectThinkingNow()) {
+          this._setState('idle');
+        }
+      }, OPTIMISTIC_THINKING_TTL_MS);
+    }
+
+    /**
+     * 判断当前输入框是否存在非空文本或已附加图片/文件
+     */
+    _hasNonEmptyInput() {
+      if (this._editorEl && this._editorEl.isConnected) {
+        if (this._editorEl.tagName === 'TEXTAREA') {
+          if (String(this._editorEl.value || '').trim().length > 0) return true;
+        } else {
+          const text = String(this._editorEl.textContent || '')
+            .replace(/\u200B/g, '')
+            .trim();
+          if (text.length > 0) return true;
+        }
+      }
+      if (this._inputBoxEl && this._inputBoxEl.isConnected) {
+        if (this._inputBoxEl.querySelector('img, uploader-file-preview, .file-preview')) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /**
+     * 监听输入框内按 Enter 发送（排除 Shift+Enter 与输入法组词态）
+     * @param {KeyboardEvent} event
+     */
+    _handleKeyDown(event) {
+      if (
+        event.key !== 'Enter' ||
+        event.shiftKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.isComposing ||
+        event.keyCode === 229
+      ) {
+        return;
+      }
+      if (!this._isInsideInputArea(event.target)) return;
+      if (!this._hasNonEmptyInput()) return;
+      this._triggerOptimisticThinking();
+    }
+
+    /**
+     * 监听点击输入框内的发送按钮（排除停止按钮与禁用态按钮）
+     * @param {MouseEvent} event
+     */
+    _handleClick(event) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+
+      const compactScope =
+        this._inputBoxEl && this._inputBoxEl.isConnected
+          ? this._inputBoxEl.closest('input-area-v2, bard-input-area, input-container') ||
+            this._inputBoxEl
+          : null;
+      if (!compactScope || !compactScope.contains(target)) return;
+
+      const matched = target.closest(SEND_BUTTON_COMBINED_SELECTOR);
+      if (!matched) return;
+      const btn = matched.closest('button, [role="button"]') || matched;
+      if (!btn || btn.hasAttribute('disabled') || btn.getAttribute('aria-disabled') === 'true') {
+        return;
+      }
+      const aria = btn.getAttribute('aria-label') || '';
+      if (/stop|停止/i.test(aria)) return;
+
+      this._triggerOptimisticThinking();
     }
 
     /**

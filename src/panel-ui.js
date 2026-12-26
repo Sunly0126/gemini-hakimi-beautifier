@@ -672,6 +672,32 @@
         border-color: #eb7a7a;
       }
 
+      /* 极简深色下拉选择框（动作点播预览） */
+      .ghb-select {
+        width: 100%;
+        height: 32px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(18, 22, 27, 0.88);
+        color: #f3f7f5;
+        padding: 0 10px;
+        font-size: 12px;
+        outline: none;
+        cursor: pointer;
+        transition: border-color 0.16s ease, background-color 0.16s ease;
+      }
+
+      .ghb-select:hover,
+      .ghb-select:focus {
+        border-color: rgba(158, 212, 180, 0.72);
+        background: rgba(24, 30, 36, 0.96);
+      }
+
+      .ghb-select option {
+        background: #1b2028;
+        color: #f3f7f5;
+      }
+
       /* 壁纸上传与预览 */
       .ghb-upload-box {
         border: 1px dashed rgba(255, 255, 255, 0.22);
@@ -890,6 +916,7 @@
       this._onConfigChange = options.onConfigChange;
       this._onWallpaperChange = typeof options.onWallpaperChange === 'function' ? options.onWallpaperChange : null;
       this._onNeedWallpaper = typeof options.onNeedWallpaper === 'function' ? options.onNeedWallpaper : null;
+      this._onPreviewPetAction = typeof options.onPreviewPetAction === 'function' ? options.onPreviewPetAction : null;
       this._onReset = options.onReset;
 
       this._host = null;
@@ -1161,6 +1188,10 @@
           </button>
         `
       ).join('');
+
+      const petAnimOptionsHtml = (Config.PET_ANIMATIONS || [])
+        .map((anim) => `<option value="${anim.id}">${anim.label}</option>`)
+        .join('');
 
       const drawerHost = document.createElement('div');
       drawerHost.innerHTML = `
@@ -1771,7 +1802,161 @@
               </div>
             </section>
 
-            <!-- 预留分区占位容器（阶段 3~4：小桌宠） -->
+            <!-- 分区 4：小桌宠（原生 VP9-Alpha 透明 WebM 动画引擎） -->
+            <section id="ghb-section-pet" data-ghb-section="pet" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="ghb-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">显示 Gemini 娘桌宠</div>
+                    <div class="ghb-card-desc">A/B 双缓冲透明 WebM 真动画，联动 AI 思考/完成状态，左键点击互动、左右慢拖微调位置</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭 Gemini 娘桌宠">
+                    <input type="checkbox" id="ghb-pet-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="ghb-card" id="ghb-pet-params-card">
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-pet-size">尺寸大小（16:9 高度）</label>
+                    <span class="ghb-value" id="ghb-pet-size-val">175px</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-pet-size"
+                    type="range"
+                    min="${Config.LIMITS.petSizePx.min}"
+                    max="${Config.LIMITS.petSizePx.max}"
+                    step="1"
+                  />
+                  <div class="ghb-segmented" role="group" aria-label="快捷尺寸档位">
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-size="130">迷你 130</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-size="180">标准 180</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-size="240">大号 240</button>
+                  </div>
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-pet-speed">动作速度</label>
+                    <span class="ghb-value" id="ghb-pet-speed-val">1.30x</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-pet-speed"
+                    type="range"
+                    min="${Config.LIMITS.petPlaybackRate.min}"
+                    max="${Config.LIMITS.petPlaybackRate.max}"
+                    step="0.05"
+                  />
+                  <div class="ghb-segmented" role="group" aria-label="快捷动作速度">
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-speed="1">1.0x 原速</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-speed="1.3">1.3x 灵动</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-speed="1.6">1.6x 活泼</button>
+                  </div>
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-field">
+                  <span class="ghb-label">水平停靠位置</span>
+                  <div class="ghb-segmented" role="tablist" aria-label="桌宠水平停靠位置">
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-pos="left">靠左</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-pos="center">居中</button>
+                    <button type="button" class="ghb-seg-btn" data-ghb-pet-pos="right">靠右</button>
+                  </div>
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-pet-offset-x">水平微调（支持直接拖拽角色）</label>
+                    <span class="ghb-value" id="ghb-pet-offset-x-val">0px</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-pet-offset-x"
+                    type="range"
+                    min="${Config.LIMITS.petOffsetX.min}"
+                    max="${Config.LIMITS.petOffsetX.max}"
+                    step="1"
+                  />
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-pet-offset-y">垂直贴合微调</label>
+                    <span class="ghb-value" id="ghb-pet-offset-y-val">-16px</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-pet-offset-y"
+                    type="range"
+                    min="${Config.LIMITS.petOffsetY.min}"
+                    max="${Config.LIMITS.petOffsetY.max}"
+                    step="1"
+                  />
+                  <div class="ghb-range-ticks">
+                    <span>-60px（下沉贴边）</span>
+                    <span>0px</span>
+                    <span>+40px（上抬）</span>
+                  </div>
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title" style="font-size:12.5px;">水平镜像翻转</div>
+                    <div class="ghb-card-desc">切换角色朝向，适配停靠在左侧或右侧时的自然观感</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭水平镜像翻转">
+                    <input type="checkbox" id="ghb-pet-flip-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title" style="font-size:12.5px;">勿扰模式</div>
+                    <div class="ghb-card-desc">开启后暂停自主随机闲逛动作，仅响应 AI 思考/完成与主动点击</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭勿扰模式">
+                    <input type="checkbox" id="ghb-pet-dnd-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title" style="font-size:12.5px;">互动音效</div>
+                    <div class="ghb-card-desc">默认关闭；开启后点击互动将伴随温和轻萌音效</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭互动音效">
+                    <input type="checkbox" id="ghb-pet-sound-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-pet-preview-select">动作点播预览</label>
+                    <span class="ghb-value" id="ghb-pet-preview-hint">共 ${(Config.PET_ANIMATIONS || []).length} 个动作</span>
+                  </div>
+                  <select class="ghb-select" id="ghb-pet-preview-select" aria-label="动作点播预览">
+                    <option value="">选择动作立即试看一遍（播完回待机）…</option>
+                    ${petAnimOptionsHtml}
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <!-- 预留分区占位容器（后续扩展用） -->
             <section id="ghb-section-placeholder" class="ghb-hidden"></section>
           </div>
 
@@ -1798,6 +1983,7 @@
         bgSection: q('#ghb-section-background'),
         inputBoxSection: q('#ghb-section-inputBox'),
         effectsSection: q('#ghb-section-effects'),
+        petSection: q('#ghb-section-pet'),
         placeholderSection: q('#ghb-section-placeholder'),
         eyeCareToggle: q('#ghb-eyecare-toggle'),
         eyeCareWarmthWrap: q('#ghb-eyecare-warmth-wrap'),
@@ -1884,6 +2070,24 @@
         effectSpeed: q('#ghb-effect-speed'),
         effectSpeedVal: q('#ghb-effect-speed-val'),
         effectAccumToggle: q('#ghb-effect-accum-toggle'),
+        petToggle: q('#ghb-pet-toggle'),
+        petParamsCard: q('#ghb-pet-params-card'),
+        petSize: q('#ghb-pet-size'),
+        petSizeVal: q('#ghb-pet-size-val'),
+        petSizeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-pet-size]')),
+        petSpeed: q('#ghb-pet-speed'),
+        petSpeedVal: q('#ghb-pet-speed-val'),
+        petSpeedBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-pet-speed]')),
+        petPosBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-pet-pos]')),
+        petOffsetX: q('#ghb-pet-offset-x'),
+        petOffsetXVal: q('#ghb-pet-offset-x-val'),
+        petOffsetY: q('#ghb-pet-offset-y'),
+        petOffsetYVal: q('#ghb-pet-offset-y-val'),
+        petFlipToggle: q('#ghb-pet-flip-toggle'),
+        petDndToggle: q('#ghb-pet-dnd-toggle'),
+        petSoundToggle: q('#ghb-pet-sound-toggle'),
+        petPreviewSelect: q('#ghb-pet-preview-select'),
+        petPreviewHint: q('#ghb-pet-preview-hint'),
         saveStatus: q('#ghb-save-status'),
         resetFabBtn: q('#ghb-reset-fab-btn'),
         resetBtn: q('#ghb-reset-btn')
@@ -2292,6 +2496,115 @@
           }, true);
         });
       }
+
+      // 小桌宠：总开关
+      els.petToggle.addEventListener('change', () => {
+        const checked = Boolean(els.petToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.pet.enabled = checked;
+        }, true);
+      });
+
+      // 小桌宠：尺寸滑块（100px ~ 280px 高度基准）
+      els.petSize.addEventListener('input', () => {
+        const val = Number(els.petSize.value);
+        this._commitUpdate((draft) => {
+          draft.pet.sizePx = val;
+        }, false);
+      });
+
+      // 小桌宠：快捷尺寸档位（迷你 130 / 标准 180 / 大号 240）
+      els.petSizeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = Number(btn.getAttribute('data-ghb-pet-size') || 180);
+          this._commitUpdate((draft) => {
+            draft.pet.sizePx = val;
+          }, true);
+        });
+      });
+
+      // 小桌宠：动作速度滑块（0.8x ~ 2.0x，步长 0.05）
+      els.petSpeed.addEventListener('input', () => {
+        const val = Number(els.petSpeed.value);
+        this._commitUpdate((draft) => {
+          draft.pet.playbackRate = val;
+        }, false);
+      });
+
+      // 小桌宠：快捷动作速度（1.0x 原速 / 1.3x 灵动 / 1.6x 活泼）
+      els.petSpeedBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rate = Number(btn.getAttribute('data-ghb-pet-speed') || 1.3);
+          this._commitUpdate((draft) => {
+            draft.pet.playbackRate = rate;
+          }, true);
+        });
+      });
+
+      // 小桌宠：水平停靠位置（靠左 / 居中 / 靠右，切换基准位时自动归零水平微调）
+      els.petPosBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pos = btn.getAttribute('data-ghb-pet-pos');
+          this._commitUpdate((draft) => {
+            draft.pet.position = pos;
+            draft.pet.offsetX = 0;
+          }, true);
+        });
+      });
+
+      // 小桌宠：水平微调滑块（-260px ~ +260px）
+      els.petOffsetX.addEventListener('input', () => {
+        const val = Number(els.petOffsetX.value);
+        this._commitUpdate((draft) => {
+          draft.pet.offsetX = val;
+        }, false);
+      });
+
+      // 小桌宠：垂直贴合微调滑块（-30px ~ +30px）
+      els.petOffsetY.addEventListener('input', () => {
+        const val = Number(els.petOffsetY.value);
+        this._commitUpdate((draft) => {
+          draft.pet.offsetY = val;
+        }, false);
+      });
+
+      // 小桌宠：水平镜像翻转开关
+      els.petFlipToggle.addEventListener('change', () => {
+        const checked = Boolean(els.petFlipToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.pet.flipX = checked;
+        }, true);
+      });
+
+      // 小桌宠：勿扰模式开关
+      els.petDndToggle.addEventListener('change', () => {
+        const checked = Boolean(els.petDndToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.pet.doNotDisturb = checked;
+        }, true);
+      });
+
+      // 小桌宠：互动音效开关
+      els.petSoundToggle.addEventListener('change', () => {
+        const checked = Boolean(els.petSoundToggle.checked);
+        this._commitUpdate((draft) => {
+          draft.pet.soundEnabled = checked;
+        }, true);
+      });
+
+      // 小桌宠：动作点播预览下拉框（选中即试看一遍，随即复位置空以便随时重播）
+      els.petPreviewSelect.addEventListener('change', () => {
+        const actionId = els.petPreviewSelect.value;
+        if (!actionId) return;
+        const animMeta = (Config.PET_ANIMATIONS || []).find((a) => a.id === actionId);
+        if (this._onPreviewPetAction) {
+          this._onPreviewPetAction(actionId);
+        }
+        if (els.petPreviewHint && animMeta) {
+          els.petPreviewHint.textContent = `预览：${animMeta.id}`;
+        }
+        els.petPreviewSelect.value = '';
+      });
 
       // 输入框背景不透明度（30% ~ 100%）
       els.inputBgOpacity.addEventListener('input', () => {
@@ -2906,6 +3219,35 @@
         els.effectAccumToggle.checked = Boolean(fx.conversationAccumulation);
       }
 
+      // 小桌宠参数同步（原生 VP9-Alpha WebM 桌宠）
+      const pet = cfg.pet;
+      els.petToggle.checked = Boolean(pet.enabled);
+      els.petParamsCard.classList.toggle('ghb-field-disabled', !pet.enabled);
+      els.petSize.value = String(pet.sizePx);
+      els.petSizeVal.textContent = `${pet.sizePx}px`;
+      els.petSizeBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', Number(btn.getAttribute('data-ghb-pet-size')) === pet.sizePx);
+      });
+      const rate = Number.isFinite(Number(pet.playbackRate)) ? Number(pet.playbackRate) : 1.3;
+      els.petSpeed.value = String(rate);
+      els.petSpeedVal.textContent = `${rate.toFixed(2)}x`;
+      els.petSpeedBtns.forEach((btn) => {
+        btn.classList.toggle(
+          'ghb-active',
+          Math.abs(Number(btn.getAttribute('data-ghb-pet-speed')) - rate) < 0.01
+        );
+      });
+      els.petPosBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-pet-pos') === pet.position);
+      });
+      els.petOffsetX.value = String(pet.offsetX);
+      els.petOffsetXVal.textContent = `${pet.offsetX > 0 ? '+' : ''}${pet.offsetX}px`;
+      els.petOffsetY.value = String(pet.offsetY);
+      els.petOffsetYVal.textContent = `${pet.offsetY > 0 ? '+' : ''}${pet.offsetY}px`;
+      els.petFlipToggle.checked = Boolean(pet.flipX);
+      els.petDndToggle.checked = Boolean(pet.doNotDisturb);
+      els.petSoundToggle.checked = Boolean(pet.soundEnabled);
+
       this._syncLocatorStatusUI();
       this._syncTabs();
     }
@@ -2951,11 +3293,13 @@
       els.bgSection.classList.toggle('ghb-hidden', this._activeSection !== 'background');
       els.inputBoxSection.classList.toggle('ghb-hidden', this._activeSection !== 'inputBox');
       els.effectsSection.classList.toggle('ghb-hidden', this._activeSection !== 'effects');
+      els.petSection.classList.toggle('ghb-hidden', this._activeSection !== 'pet');
 
       if (
         this._activeSection === 'background' ||
         this._activeSection === 'inputBox' ||
-        this._activeSection === 'effects'
+        this._activeSection === 'effects' ||
+        this._activeSection === 'pet'
       ) {
         els.placeholderSection.classList.add('ghb-hidden');
         return;

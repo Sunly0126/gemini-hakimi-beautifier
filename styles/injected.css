@@ -1717,3 +1717,133 @@ html.ghb-bg-active pre {
   z-index: 2147483645;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   12. 原生 VP9-Alpha 透明 WebM Gemini 娘桌宠（16:9 高度基准 + 居中窄热区 + 80ms A/B 切换）
+   层级策略：z-index: 520（高于输入框边框与顶部积雪帽 500，稳稳低于原生弹窗 1000 与设置抽屉）
+   ========================================================================== */
+
+#ghb-pet-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 520;
+  pointer-events: none;
+  display: none;
+  overflow: visible;
+  aspect-ratio: 16 / 9;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: layout style;
+  will-change: transform;
+}
+
+/* 16:9 媒体展示层（全程 pointer-events: none，彻底防止大画布遮挡左右文字与按钮） */
+#ghb-pet-stage .ghb-pet-media-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  transform: scaleX(1);
+  transform-origin: center center;
+  transition: transform 0.14s ease;
+}
+
+#ghb-pet-stage[data-ghb-pet-flip="1"] .ghb-pet-media-wrap {
+  transform: scaleX(-1);
+}
+
+/* 0ms 点击 Q 弹微缩放图层（独立于水平镜像翻转层，避免 transform 冲突） */
+#ghb-pet-stage .ghb-pet-bounce-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  transform-origin: center bottom;
+}
+
+#ghb-pet-stage .ghb-pet-bounce-layer.ghb-pet-tap-bounce {
+  animation: ghb-pet-tap-bounce 180ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+/* 居中窄交互热区（占 16:9 容器宽 36% × 高 80%，居中贴底，仅此处响应点击与慢拖） */
+#ghb-pet-stage .ghb-pet-hitbox {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36%;
+  height: 80%;
+  z-index: 4;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#ghb-pet-stage.ghb-pet-dragging .ghb-pet-hitbox {
+  cursor: grabbing;
+}
+
+/* 首帧静态占位图（首个 WebM 解码就绪后立即隐去，消除加载白隙） */
+#ghb-pet-stage .ghb-pet-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+  opacity: 1;
+  z-index: 1;
+  transition: opacity 80ms linear;
+}
+
+#ghb-pet-stage .ghb-pet-poster.ghb-pet-poster-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* A/B 双缓冲透明 WebM <video> 槽位：无黑框、无裁切、80ms 极速切入零闪烁 */
+#ghb-pet-stage .ghb-pet-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  background: transparent !important;
+  border: 0;
+  outline: none;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+  transition: opacity 80ms linear;
+}
+
+#ghb-pet-stage .ghb-pet-video.ghb-pet-video-active {
+  opacity: 1;
+  z-index: 2;
+}
+
+@keyframes ghb-pet-tap-bounce {
+  0% {
+    transform: scale(1, 1);
+  }
+  36% {
+    transform: scale(1.06, 0.94);
+  }
+  72% {
+    transform: scale(0.985, 1.02);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
