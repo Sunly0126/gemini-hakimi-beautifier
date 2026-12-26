@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gemini Hakimi Beautifier",
-  "version": "0.2.0",
-  "description": "适配 Gemini 网页版的纯前端视觉增强与护眼美化扩展（护眼暖光滤镜、背景/侧边栏美化与输入框美学边框）。",
+  "version": "0.2.5",
+  "description": "适配 Gemini 网页版的纯前端视觉增强与护眼美化扩展（护眼暖光滤镜、代码块柔化、背景/侧边栏美化、多配色与冰霜输入框边框及氛围粒子特效）。",
   "permissions": [
     "storage"
   ],
@@ -33,6 +33,7 @@
         "src/storage.js",
         "src/dom-locator.js",
         "src/theme-engine.js",
+        "src/effects-engine.js",
         "src/panel-ui.js",
         "src/content.js"
       ],

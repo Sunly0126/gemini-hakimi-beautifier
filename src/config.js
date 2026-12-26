@@ -1,17 +1,26 @@
 /**
  * Gemini Hakimi Beautifier - 配置定义与校验模块
- * 阶段 1/4：实现 background 与 eyeCare 配置，并为后续阶段预留 inputBox、pet 区块。
+ * 阶段 2.6：存储拆分（轻量配置 + 独立壁纸）、输入框局部细腻氛围微效、侧边栏与多配色/冰霜边框配置，预留阶段 3/4 桌宠区块。
  */
 (function initGHBConfig(global) {
   'use strict';
 
   const GHB = (global.GHB = global.GHB || {});
 
-  /** 本地存储键名 */
-  const STORAGE_KEY = 'ghb_config_v1';
+  /** 本地轻量配置存储键名（不含壁纸大体积 DataURL） */
+  const CONFIG_STORAGE_KEY = 'ghb_config';
+  /** 独立壁纸存储键名（仅在壁纸模式按需异步加载） */
+  const WALLPAPER_STORAGE_KEY = 'ghb_wallpaper';
+  /** 旧版合并存储键名（用于首次启动自动无损迁移） */
+  const LEGACY_STORAGE_KEY = 'ghb_config_v1';
+  /** 兼容别名 */
+  const STORAGE_KEY = CONFIG_STORAGE_KEY;
 
-  /** WebP 壁纸 DataURL 最大体积限制：1.5MB */
-  const MAX_WALLPAPER_BYTES = Math.floor(1.5 * 1024 * 1024);
+  /** 本地壁纸压缩参数：长边上限 1920px，默认 WebP 质量 0.82，目标体积控制在 350KB 左右 */
+  const WALLPAPER_MAX_DIMENSION = 1920;
+  const WALLPAPER_DEFAULT_QUALITY = 0.82;
+  const TARGET_WALLPAPER_BYTES = 350 * 1024;
+  const MAX_WALLPAPER_BYTES = 550 * 1024;
 
   /** 4 套内置护眼纯色预设 */
   const EYE_CARE_PRESETS = Object.freeze([
@@ -126,33 +135,125 @@
     })
   ]);
 
-  /** 4 种输入框美学边框风格定义 */
+  /** 5 种输入框美学边框风格定义 */
   const INPUT_BOX_STYLES = Object.freeze([
     Object.freeze({
       id: 'starlight',
       name: '星光流光',
-      desc: '蓝紫→薰衣草→星粉柔和环绕流动，聚焦打字时光效微增强',
-      preview: 'linear-gradient(135deg, #7C83FD 0%, #B784F7 52%, #F4A7D6 100%)'
+      desc: '双色流光柔和环绕流动，聚焦打字时光效微增强',
+      preview: 'linear-gradient(135deg, #7C83FD 0%, #B784F7 52%, #F4A7D6 100%)',
+      usesColorScheme: true
     }),
     Object.freeze({
       id: 'morandi',
       name: '莫兰迪呼吸',
       desc: '低饱和护眼柔雾渐变，缓慢呼吸发光不刺眼',
-      preview: 'linear-gradient(135deg, #8FB09E 0%, #9EB2C2 55%, #CFC6B6 100%)'
+      preview: 'linear-gradient(135deg, #8FB09E 0%, #9EB2C2 55%, #CFC6B6 100%)',
+      usesColorScheme: true
+    }),
+    Object.freeze({
+      id: 'frost',
+      name: '冬日冰霜',
+      desc: '冰蓝半透明霜冻光泽，上沿点缀细腻霜晶与 1px 冰面高光',
+      preview: 'linear-gradient(135deg, #7DD3FC 0%, #E0F5FF 55%, #93C5FD 100%)',
+      usesColorScheme: true
     }),
     Object.freeze({
       id: 'glass',
       name: '极简毛玻璃',
       desc: '通透轻盈细边与微光高光，克制耐看',
-      preview: 'linear-gradient(135deg, rgba(255,255,255,0.75) 0%, rgba(210,224,230,0.45) 100%)'
+      preview: 'linear-gradient(135deg, rgba(255,255,255,0.75) 0%, rgba(210,224,230,0.45) 100%)',
+      usesColorScheme: false
     }),
     Object.freeze({
       id: 'none',
       name: '原生无特效',
       desc: '保持 Gemini 原生输入框边框与质感',
-      preview: 'linear-gradient(135deg, #4b525c 0%, #2f343c 100%)'
+      preview: 'linear-gradient(135deg, #4b525c 0%, #2f343c 100%)',
+      usesColorScheme: false
     })
   ]);
+
+  /** 6 套输入框边框配色预设（作用于 starlight / morandi / frost 高光色） */
+  const BORDER_COLOR_PRESETS = Object.freeze([
+    Object.freeze({
+      id: 'starlight-purple',
+      name: '星光幻紫',
+      color1: '#7C83FD',
+      color2: '#F4A7D6',
+      desc: '经典蓝紫与星粉渐变，梦幻柔和'
+    }),
+    Object.freeze({
+      id: 'ice-glaze',
+      name: '冰雪琉璃',
+      color1: '#6EC8F5',
+      color2: '#C7ECFF',
+      desc: '清透冰蓝琉璃光泽，与冬日冰霜绝配'
+    }),
+    Object.freeze({
+      id: 'sakura-snow',
+      name: '初雪樱粉',
+      color1: '#F29CB8',
+      color2: '#F9D8E4',
+      desc: '低饱和樱花粉融初雪柔粉，轻盈甜美'
+    }),
+    Object.freeze({
+      id: 'matcha-breeze',
+      name: '抹茶清风',
+      color1: '#85B39A',
+      color2: '#C6D8B6',
+      desc: '柔和抹茶绿与微风嫩绿，久看护眼'
+    }),
+    Object.freeze({
+      id: 'sunset-amber',
+      name: '落日琥珀',
+      color1: '#EE9E64',
+      color2: '#F6D18F',
+      desc: '温润暖阳琥珀金，沉静温暖'
+    }),
+    Object.freeze({
+      id: 'aurora-cyan',
+      name: '极光青紫',
+      color1: '#5ECBC4',
+      color2: '#9E8CFA',
+      desc: '极光青翠过渡柔幻薰衣草紫'
+    })
+  ]);
+
+  /** 4 种输入框局部氛围微效定义（已移除全屏干扰粒子，严格限定输入框上沿局部区域） */
+  const EFFECT_TYPES = Object.freeze([
+    Object.freeze({
+      id: 'none',
+      name: '关闭特效',
+      desc: '直接卸载画布并停止动画帧，彻底零开销',
+      preview: 'linear-gradient(135deg, #3c424d 0%, #252930 100%)'
+    }),
+    Object.freeze({
+      id: 'snow_input',
+      name: '冬日微雪尘',
+      desc: '默认推荐：输入框上沿径向柔光细雪点，随微风缓落并触沿平滑消融',
+      preview: 'linear-gradient(135deg, #74C7F2 0%, #E6F7FF 100%)'
+    }),
+    Object.freeze({
+      id: 'starlight_input',
+      name: '柔光星尘',
+      desc: '低饱和蓝紫/星白散景微光缓慢明灭上浮，偶伴极细微半透明星芒',
+      preview: 'linear-gradient(135deg, #8F8BFF 0%, #DCE4FF 100%)'
+    }),
+    Object.freeze({
+      id: 'sakura_input',
+      name: '微风浅樱',
+      desc: '仅 4~6 片极低饱和半透明小花瓣，在输入框局部轻缓飘过消散',
+      preview: 'linear-gradient(135deg, #E8A6BE 0%, #F8E1EA 100%)'
+    })
+  ]);
+
+  /** 粒子密度档位标签（1=低，2=中，3=高） */
+  const EFFECT_DENSITY_LABELS = Object.freeze({
+    1: '低',
+    2: '中',
+    3: '高'
+  });
 
   /** 各滑块参数范围常量 */
   const LIMITS = Object.freeze({
@@ -165,10 +266,12 @@
     inputBgOpacity: Object.freeze({ min: 30, max: 100 }),
     inputBlurPx: Object.freeze({ min: 0, max: 24 }),
     inputBorderRadius: Object.freeze({ min: 16, max: 36 }),
-    inputGlowIntensity: Object.freeze({ min: 0, max: 100 })
+    inputGlowIntensity: Object.freeze({ min: 0, max: 100 }),
+    effectDensity: Object.freeze({ min: 1, max: 3 }),
+    effectSpeed: Object.freeze({ min: 30, max: 200 })
   });
 
-  /** 面板模块注册表元信息（阶段 1 护眼与背景 + 阶段 2 输入框美化，预留阶段 3/4 小桌宠） */
+  /** 面板模块注册表元信息（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 2.5 氛围特效，预留阶段 3/4 小桌宠） */
   const PANEL_SECTIONS = Object.freeze([
     Object.freeze({
       id: 'background',
@@ -180,6 +283,12 @@
       id: 'inputBox',
       title: '输入框美化',
       stage: 2,
+      enabled: true
+    }),
+    Object.freeze({
+      id: 'effects',
+      title: '氛围特效',
+      stage: 2.5,
       enabled: true
     }),
     Object.freeze({
@@ -210,8 +319,10 @@
       gradientEnd: '#EBF2EE',
       /** 渐变角度（0 ~ 360°，默认 135°） */
       gradientAngle: 135,
-      /** 本地上传壁纸（经 canvas 压缩后的 WebP DataURL） */
+      /** 本地上传壁纸（运行时内存态缓存，持久化单独存于 ghb_wallpaper） */
       imageDataUrl: '',
+      /** 是否已在独立壁纸存储中保存自定义壁纸 */
+      hasWallpaper: false,
       /** 壁纸元信息（仅用于 UI 展示） */
       imageMeta: Object.freeze({
         name: '',
@@ -232,12 +343,14 @@
     /** 悬浮球位置配置（支持自由拖拽并按相对视口边缘持久化） */
     fabPosition: DEFAULT_FAB_POSITION,
 
-    /** 区块 2：独立护眼模式 */
+    /** 区块 2：独立护眼模式与代码块柔化 */
     eyeCare: Object.freeze({
       /** 是否启用顶层低蓝光暖色滤镜（在任意背景模式下均可叠加） */
       enabled: false,
       /** 暖度（0 ~ 40 %，默认 18%） */
-      warmth: 18
+      warmth: 18,
+      /** 是否启用代码块护眼柔化（将原生纯黑代码块柔化为深柔炭灰与细边框） */
+      softenCodeBlock: false
     }),
 
     /** 侧边栏外观配置（同时适配收起态与展开态） */
@@ -250,10 +363,16 @@
       opacity: 68
     }),
 
-    /** 区块 3：阶段 2 —— 输入框美学边框与质感 */
+    /** 区块 3：阶段 2 & 2.5 —— 输入框美学边框、配色与质感 */
     inputBox: Object.freeze({
-      /** 边框风格：'none' | 'starlight'（默认） | 'morandi' | 'glass' */
+      /** 边框风格：'none' | 'starlight'（默认） | 'morandi' | 'frost' | 'glass' */
       style: 'starlight',
+      /** 边框配色预设 ID：6 套内置预设或 'custom' */
+      borderColorPreset: 'starlight-purple',
+      /** 边框配色颜色 1 */
+      borderColor1: '#7C83FD',
+      /** 边框配色颜色 2 */
+      borderColor2: '#F4A7D6',
       /** 输入框背景不透明度（30 ~ 100 %，默认 78%） */
       bgOpacity: 78,
       /** 输入框毛玻璃模糊度（0 ~ 24 px，默认 14px） */
@@ -262,6 +381,16 @@
       borderRadius: 24,
       /** 边框发光强度（0 ~ 100 %，默认 55%） */
       glowIntensity: 55
+    }),
+
+    /** 区块 3.5：阶段 2.6 —— 输入框局部氛围微效 */
+    effects: Object.freeze({
+      /** 氛围类型：'none' | 'snow_input'（默认推荐） | 'starlight_input' | 'sakura_input' */
+      type: 'snow_input',
+      /** 粒子密度：1（低，默认） | 2（中） | 3（高） */
+      density: 1,
+      /** 飘落速度百分比（30 ~ 200，默认 100 即 1.0x） */
+      speed: 100
     }),
 
     /** 区块 4：预留给阶段 3/4 —— 桌宠模块 */
@@ -343,6 +472,21 @@
   }
 
   /**
+   * 将两个 Hex 颜色按权重线性混合（ratio=0 返回 hexA，ratio=1 返回 hexB）
+   * @param {string} hexA
+   * @param {string} hexB
+   * @param {number} [ratio]
+   * @returns {string}
+   */
+  function mixHex(hexA, hexB, ratio = 0.5) {
+    const t = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0.5));
+    const [r1, g1, b1] = hexToRgb(hexA);
+    const [r2, g2, b2] = hexToRgb(hexB);
+    const toHex = (n) => Math.round(n).toString(16).padStart(2, '0').toUpperCase();
+    return `#${toHex(r1 + (r2 - r1) * t)}${toHex(g1 + (g2 - g1) * t)}${toHex(b1 + (b2 - b1) * t)}`;
+  }
+
+  /**
    * 合并并校验配置，确保字段完整且数值安全
    * @param {Partial<typeof DEFAULT_CONFIG> | null | undefined} raw
    * @returns {typeof DEFAULT_CONFIG}
@@ -384,9 +528,15 @@
         name: typeof rawBg.imageMeta.name === 'string' ? rawBg.imageMeta.name.slice(0, 120) : '',
         width: clampNumber(rawBg.imageMeta.width, 0, 10000, 0),
         height: clampNumber(rawBg.imageMeta.height, 0, 10000, 0),
-        sizeBytes: clampNumber(rawBg.imageMeta.sizeBytes, 0, MAX_WALLPAPER_BYTES * 2, 0)
+        sizeBytes: clampNumber(rawBg.imageMeta.sizeBytes, 0, 10 * 1024 * 1024, 0)
       };
     }
+
+    base.background.hasWallpaper = Boolean(
+      base.background.imageDataUrl ||
+        rawBg.hasWallpaper === true ||
+        (base.background.imageMeta && base.background.imageMeta.sizeBytes > 0)
+    );
 
     base.background.blurPx = clampNumber(
       rawBg.blurPx,
@@ -419,6 +569,9 @@
       LIMITS.eyeCareWarmth.max,
       base.eyeCare.warmth
     );
+    if (typeof rawEye.softenCodeBlock === 'boolean') {
+      base.eyeCare.softenCodeBlock = rawEye.softenCodeBlock;
+    }
 
     // 规范化 sidebar 区块
     const rawSidebar = raw.sidebar && typeof raw.sidebar === 'object' ? raw.sidebar : {};
@@ -443,16 +596,33 @@
       offsetY: clampNumber(rawFab.offsetY, 8, 10000, DEFAULT_FAB_POSITION.offsetY)
     };
 
-    // 规范化 inputBox 区块（阶段 2：输入框美学边框与质感）
+    // 规范化 inputBox 区块（阶段 2 & 2.5：输入框美学边框、配色与质感）
     const rawInput = raw.inputBox && typeof raw.inputBox === 'object' ? raw.inputBox : {};
     if (
       rawInput.style === 'none' ||
       rawInput.style === 'starlight' ||
       rawInput.style === 'morandi' ||
+      rawInput.style === 'frost' ||
       rawInput.style === 'glass'
     ) {
       base.inputBox.style = rawInput.style;
     }
+
+    const validPresetIds = new Set(BORDER_COLOR_PRESETS.map((p) => p.id));
+    if (rawInput.borderColorPreset === 'custom' || validPresetIds.has(rawInput.borderColorPreset)) {
+      base.inputBox.borderColorPreset = rawInput.borderColorPreset;
+    }
+    base.inputBox.borderColor1 = normalizeHex(rawInput.borderColor1, base.inputBox.borderColor1);
+    base.inputBox.borderColor2 = normalizeHex(rawInput.borderColor2, base.inputBox.borderColor2);
+
+    // 若所选颜色恰好命中内置预设则自动对齐预设 ID，否则标记为 custom
+    const matchedBorderPreset = BORDER_COLOR_PRESETS.find(
+      (p) =>
+        p.color1.toUpperCase() === base.inputBox.borderColor1.toUpperCase() &&
+        p.color2.toUpperCase() === base.inputBox.borderColor2.toUpperCase()
+    );
+    base.inputBox.borderColorPreset = matchedBorderPreset ? matchedBorderPreset.id : 'custom';
+
     base.inputBox.bgOpacity = clampNumber(
       rawInput.bgOpacity,
       LIMITS.inputBgOpacity.min,
@@ -478,6 +648,35 @@
       base.inputBox.glowIntensity
     );
 
+    // 规范化 effects 区块（仅保留 4 个局部模式，自动迁移旧版全屏模式值）
+    const rawEffects = raw.effects && typeof raw.effects === 'object' ? raw.effects : {};
+    const legacyEffectMap = {
+      snow_full: 'snow_input',
+      starlight: 'starlight_input',
+      sakura: 'sakura_input'
+    };
+    const mappedType = legacyEffectMap[rawEffects.type] || rawEffects.type;
+    if (
+      mappedType === 'none' ||
+      mappedType === 'snow_input' ||
+      mappedType === 'starlight_input' ||
+      mappedType === 'sakura_input'
+    ) {
+      base.effects.type = mappedType;
+    }
+    base.effects.density = clampNumber(
+      rawEffects.density,
+      LIMITS.effectDensity.min,
+      LIMITS.effectDensity.max,
+      base.effects.density
+    );
+    base.effects.speed = clampNumber(
+      rawEffects.speed,
+      LIMITS.effectSpeed.min,
+      LIMITS.effectSpeed.max,
+      base.effects.speed
+    );
+
     // 透传阶段 3/4 预留区块（保持未来阶段兼容）
     if (raw.pet && typeof raw.pet === 'object') {
       base.pet = deepClone(raw.pet);
@@ -498,13 +697,34 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  /**
+   * 剥离大体积 imageDataUrl，返回适合存入 ghb_config 的纯轻量配置对象
+   * @param {ReturnType<typeof normalizeConfig>} config
+   */
+  function stripWallpaperData(config) {
+    const normalized = normalizeConfig(config);
+    const hasWp = Boolean(normalized.background.hasWallpaper || normalized.background.imageDataUrl);
+    normalized.background.hasWallpaper = hasWp;
+    normalized.background.imageDataUrl = '';
+    return normalized;
+  }
+
   GHB.Config = {
     STORAGE_KEY,
+    CONFIG_STORAGE_KEY,
+    WALLPAPER_STORAGE_KEY,
+    LEGACY_STORAGE_KEY,
+    WALLPAPER_MAX_DIMENSION,
+    WALLPAPER_DEFAULT_QUALITY,
+    TARGET_WALLPAPER_BYTES,
     MAX_WALLPAPER_BYTES,
     EYE_CARE_PRESETS,
     EYE_CARE_GRADIENTS,
     SIDEBAR_PRESETS,
     INPUT_BOX_STYLES,
+    BORDER_COLOR_PRESETS,
+    EFFECT_TYPES,
+    EFFECT_DENSITY_LABELS,
     DEFAULT_FAB_POSITION,
     LIMITS,
     PANEL_SECTIONS,
@@ -513,9 +733,11 @@
     clampNumber,
     normalizeHex,
     hexToRgb,
+    mixHex,
     getHexLuminance,
     isDarkHex,
     normalizeConfig,
+    stripWallpaperData,
     formatBytes
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

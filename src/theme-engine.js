@@ -1,5 +1,5 @@
 /**
- * Gemini Hakimi Beautifier - 主题引擎（阶段 1：背景系统与独立护眼模式）
+ * Gemini Hakimi Beautifier - 主题引擎（阶段 2.5：背景、独立护眼、代码块柔化、侧边栏与多配色/冰霜输入框边框）
  * 仅处理视觉层 DOM 节点与 CSS 变量，严禁拦截网络请求或读取聊天内容。
  */
 (function initGHBThemeEngine(global) {
@@ -21,6 +21,8 @@
       this._eyeCareLayer = null;
       this._inputCardEl = null;
       this._interactionState = 'idle';
+      this._lastBgImageUrl = '';
+      this._fadeInRafId = null;
       this._themeObserver = null;
       this._mediaQuery = null;
       this._boundRefreshPageTheme = () => this._syncPageThemeAttribute();
@@ -128,9 +130,11 @@
       if (!root) return;
       const nextTheme = this._detectPageTheme();
       const prevTheme = root.getAttribute('data-ghb-page-theme');
+      if (prevTheme === nextTheme) return;
+
       root.setAttribute('data-ghb-page-theme', nextTheme);
 
-      if (prevTheme && prevTheme !== nextTheme && this._currentConfig && this._currentConfig.enabled) {
+      if (prevTheme && this._currentConfig && this._currentConfig.enabled) {
         this._applySidebar(root, this._currentConfig.sidebar, this._currentConfig.background);
         this._applyInputBox(root, this._currentConfig.inputBox);
       }
@@ -229,23 +233,45 @@
      * @param {'idle' | 'typing' | 'thinking' | 'delivered'} state
      */
     setInteractionState(state) {
-      this._interactionState = state || 'idle';
+      const nextState = state || 'idle';
+      if (nextState === this._interactionState) return;
+      this._interactionState = nextState;
       const root = document.documentElement;
       if (!root) return;
       root.setAttribute('data-ghb-ai-state', this._interactionState);
     }
 
     /**
+     * 异步淡入注入独立加载的壁纸 DataURL（用于首屏轻量启动后平滑淡入渲染）
+     * @param {string} dataUrl
+     */
+    setWallpaper(dataUrl) {
+      const safeUrl = typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : '';
+      this._currentConfig.background.imageDataUrl = safeUrl;
+      this._currentConfig.background.hasWallpaper = Boolean(safeUrl);
+
+      const root = document.documentElement;
+      if (!root || !this._currentConfig.enabled) return;
+      if (this._currentConfig.background.mode === 'image') {
+        this._applyBackground(root, this._currentConfig.background);
+      }
+    }
+
+    /**
      * 应用背景三模式（native / solid[pure|gradient] / image）
+     * 支持壁纸异步加载期间的护眼底色过渡与平滑淡入，且缓存壁纸 URL 避免调节滑块时重复解析大图。
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.background} bg
      */
     _applyBackground(root, bg) {
       const hasImage = Boolean(bg.imageDataUrl);
+      const pendingWallpaper = bg.mode === 'image' && !hasImage && Boolean(bg.hasWallpaper);
       const effectiveMode =
-        bg.mode === 'image' && hasImage ? 'image' : bg.mode === 'solid' ? 'solid' : 'native';
-
-      root.classList.remove('ghb-bg-active', 'ghb-bg-mode-solid', 'ghb-bg-mode-image');
+        bg.mode === 'image' && (hasImage || pendingWallpaper)
+          ? 'image'
+          : bg.mode === 'solid'
+          ? 'solid'
+          : 'native';
 
       if (effectiveMode === 'native') {
         this._clearBackground(root);
@@ -256,8 +282,12 @@
 
       // 模式 1：护眼纯色 / 渐变色（全屏纯净呈现，不叠加多余白雾或遮罩层）
       if (effectiveMode === 'solid') {
+        root.classList.remove('ghb-bg-mode-image', 'ghb-bg-image-ready');
         root.classList.add('ghb-bg-mode-solid');
-        root.style.setProperty('--ghb-bg-image', 'none');
+        if (this._lastBgImageUrl) {
+          this._lastBgImageUrl = '';
+          root.style.setProperty('--ghb-bg-image', 'none');
+        }
         root.style.setProperty('--ghb-bg-blur', '0px');
         root.style.setProperty('--ghb-bg-scale', '1');
         root.style.setProperty('--ghb-overlay-color', 'rgba(14, 17, 24, 0)');
@@ -281,11 +311,11 @@
         return;
       }
 
-      // 模式 2：本地压缩壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，顶部无缝融合）
+      // 模式 2：本地压缩壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，支持异步淡入）
+      root.classList.remove('ghb-bg-mode-solid');
       root.classList.add('ghb-bg-mode-image');
-      root.style.setProperty('--ghb-bg-color', '#1E2028');
+      root.style.setProperty('--ghb-bg-color', bg.overlayTone === 'soft' ? '#EAE6DD' : '#1E2028');
       root.style.setProperty('--ghb-bg-gradient', 'none');
-      root.style.setProperty('--ghb-bg-image', `url("${bg.imageDataUrl}")`);
       root.style.setProperty('--ghb-bg-blur', `${bg.blurPx}px`);
 
       // 随模糊度动态微放大背景图，彻底消除高斯模糊边缘渗漏
@@ -301,16 +331,37 @@
           : `rgba(14, 17, 24, ${overlayAlpha})`;
       root.style.setProperty('--ghb-overlay-color', overlayColor);
 
-      // 主内容区背景通透度（0~100%）：
-      // 通过全视口 .ghb-bg-surface 统一施加柔光底衬，从屏幕最顶端到底部连续无断层
+      // 主内容区背景通透度（0~100%）
       const transparencyRatio = bg.contentTransparency / 100;
       const surfaceAlpha = Number((0.86 - transparencyRatio * 0.80).toFixed(3));
-      // 窄屏顶栏毛玻璃保持柔和低不透明度（0.16 ~ 0.34），与全视口底衬自然过渡且确保文字图标清晰
       const headerAlpha = Number((0.34 - transparencyRatio * 0.18).toFixed(3));
 
       root.style.setProperty('--ghb-surface-alpha', String(surfaceAlpha));
       root.style.setProperty('--ghb-header-alpha', String(headerAlpha));
       root.setAttribute('data-ghb-bg-tone', bg.overlayTone === 'soft' ? 'light' : 'dark');
+
+      // 仅在壁纸内容实际变化时写入超大 DataURL 字符串，并用 rAF 触发丝滑淡入
+      if (hasImage) {
+        if (this._lastBgImageUrl !== bg.imageDataUrl) {
+          this._lastBgImageUrl = bg.imageDataUrl;
+          root.classList.remove('ghb-bg-image-ready');
+          root.style.setProperty('--ghb-bg-image', `url("${bg.imageDataUrl}")`);
+          if (this._fadeInRafId !== null) {
+            cancelAnimationFrame(this._fadeInRafId);
+          }
+          this._fadeInRafId = requestAnimationFrame(() => {
+            this._fadeInRafId = null;
+            if (root.classList.contains('ghb-bg-mode-image') && this._lastBgImageUrl) {
+              root.classList.add('ghb-bg-image-ready');
+            }
+          });
+        } else if (!root.classList.contains('ghb-bg-image-ready')) {
+          root.classList.add('ghb-bg-image-ready');
+        }
+      } else {
+        // 壁纸尚在异步读取中：保持过渡底色，等待 setWallpaper 后淡入，彻底消除白屏闪烁
+        root.classList.remove('ghb-bg-image-ready');
+      }
     }
 
     /**
@@ -424,7 +475,7 @@
     }
 
     /**
-     * 应用阶段 2：输入框美学边框与质感（none / starlight / morandi / glass）
+     * 应用阶段 2 & 2.5：输入框美学边框、多配色与质感（none / starlight / morandi / frost / glass）
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.inputBox} inputBox
      */
@@ -445,9 +496,19 @@
       const glowAlpha = Number((glowRatio * (isDark ? 0.44 : 0.34)).toFixed(3));
       const glowSpread = glowRatio > 0 ? Math.round(8 + glowRatio * 22) : 0;
 
+      // 边框配色变量（作用于 starlight / morandi / frost）
+      const c1 = Config.normalizeHex(inputBox.borderColor1, '#7C83FD');
+      const c2 = Config.normalizeHex(inputBox.borderColor2, '#F4A7D6');
+      const cmid = Config.mixHex(c1, c2, 0.5);
+      const c1Rgb = Config.hexToRgb(c1, '#7C83FD').join(', ');
+      const c2Rgb = Config.hexToRgb(c2, '#F4A7D6').join(', ');
+      const frost1 = Config.mixHex(c1, '#E8F7FF', 0.36);
+      const frost2 = Config.mixHex(c2, '#F2FAFF', 0.42);
+
       root.classList.remove(
         'ghb-input-style-starlight',
         'ghb-input-style-morandi',
+        'ghb-input-style-frost',
         'ghb-input-style-glass'
       );
       root.classList.add('ghb-input-active', `ghb-input-style-${inputBox.style}`);
@@ -457,6 +518,14 @@
       root.style.setProperty('--ghb-input-radius', `${inputBox.borderRadius}px`);
       root.style.setProperty('--ghb-input-glow-alpha', String(glowAlpha));
       root.style.setProperty('--ghb-input-glow-spread', `${glowSpread}px`);
+
+      root.style.setProperty('--ghb-border-c1', c1);
+      root.style.setProperty('--ghb-border-c2', c2);
+      root.style.setProperty('--ghb-border-cmid', cmid);
+      root.style.setProperty('--ghb-border-c1-rgb', c1Rgb);
+      root.style.setProperty('--ghb-border-c2-rgb', c2Rgb);
+      root.style.setProperty('--ghb-border-frost-1', frost1);
+      root.style.setProperty('--ghb-border-frost-2', frost2);
     }
 
     /**
@@ -468,6 +537,7 @@
         'ghb-input-active',
         'ghb-input-style-starlight',
         'ghb-input-style-morandi',
+        'ghb-input-style-frost',
         'ghb-input-style-glass'
       );
       root.style.setProperty('--ghb-input-bg', 'transparent');
@@ -481,7 +551,17 @@
      * @param {HTMLElement} root
      */
     _clearBackground(root) {
-      root.classList.remove('ghb-bg-active', 'ghb-bg-mode-solid', 'ghb-bg-mode-image');
+      if (this._fadeInRafId !== null) {
+        cancelAnimationFrame(this._fadeInRafId);
+        this._fadeInRafId = null;
+      }
+      this._lastBgImageUrl = '';
+      root.classList.remove(
+        'ghb-bg-active',
+        'ghb-bg-mode-solid',
+        'ghb-bg-mode-image',
+        'ghb-bg-image-ready'
+      );
       root.removeAttribute('data-ghb-bg-tone');
       root.style.setProperty('--ghb-bg-color', 'transparent');
       root.style.setProperty('--ghb-bg-gradient', 'none');
@@ -494,13 +574,16 @@
     }
 
     /**
-     * 应用独立顶层护眼低蓝光暖色滤镜（0 ~ 40%，默认 18%）
+     * 应用独立顶层护眼低蓝光暖色滤镜（0 ~ 40%，默认 18%）及代码块护眼柔化开关
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.eyeCare} eyeCare
      */
     _applyEyeCare(root, eyeCare) {
+      root.classList.toggle('ghb-soft-code', Boolean(eyeCare.softenCodeBlock));
+
       if (!eyeCare.enabled || eyeCare.warmth <= 0) {
-        this._clearEyeCare(root);
+        root.classList.remove('ghb-eyecare-active');
+        root.style.setProperty('--ghb-eyecare-alpha', '0');
         return;
       }
 
@@ -510,11 +593,11 @@
     }
 
     /**
-     * 关闭护眼滤镜
+     * 关闭护眼滤镜与代码块护眼柔化
      * @param {HTMLElement} root
      */
     _clearEyeCare(root) {
-      root.classList.remove('ghb-eyecare-active');
+      root.classList.remove('ghb-eyecare-active', 'ghb-soft-code');
       root.style.setProperty('--ghb-eyecare-alpha', '0');
     }
 
@@ -523,6 +606,10 @@
     }
 
     destroy() {
+      if (this._fadeInRafId !== null) {
+        cancelAnimationFrame(this._fadeInRafId);
+        this._fadeInRafId = null;
+      }
       if (this._themeObserver) {
         this._themeObserver.disconnect();
         this._themeObserver = null;

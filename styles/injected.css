@@ -25,12 +25,19 @@
   --ghb-sidebar-border: transparent;
   --ghb-sidebar-hover: rgba(0, 0, 0, 0.05);
 
-  /* 输入框美学边框与质感变量（阶段 2） */
+  /* 输入框美学边框与质感变量（阶段 2 & 2.5） */
   --ghb-input-bg: transparent;
   --ghb-input-blur: none;
   --ghb-input-radius: 24px;
   --ghb-input-glow-alpha: 0.28;
   --ghb-input-glow-spread: 18px;
+  --ghb-border-c1: #7C83FD;
+  --ghb-border-c2: #F4A7D6;
+  --ghb-border-cmid: #B895EA;
+  --ghb-border-c1-rgb: 124, 131, 253;
+  --ghb-border-c2-rgb: 244, 167, 214;
+  --ghb-border-frost-1: #A5D8FA;
+  --ghb-border-frost-2: #E6F5FF;
 }
 
 /* CSS Houdini @property：驱动星光流光边框平滑旋转，完全无需 overflow: hidden */
@@ -85,7 +92,7 @@ html.ghb-bg-active #ghb-bg-layer {
   display: block;
 }
 
-/* 背景图层与模糊层：统一全视口 fixed 覆盖 */
+/* 背景图层与模糊层：仅在壁纸模式显示，异步加载就绪后平滑淡入，非壁纸模式零显存占用 */
 #ghb-bg-layer .ghb-bg-image {
   position: fixed;
   inset: 0;
@@ -93,6 +100,7 @@ html.ghb-bg-active #ghb-bg-layer {
   left: 0;
   width: 100vw;
   height: 100vh;
+  display: none;
   background-image: var(--ghb-bg-image);
   background-position: center center;
   background-repeat: no-repeat;
@@ -100,12 +108,15 @@ html.ghb-bg-active #ghb-bg-layer {
   filter: blur(var(--ghb-bg-blur));
   transform: scale(var(--ghb-bg-scale));
   transform-origin: center center;
-  will-change: filter, transform;
   opacity: 0;
-  transition: opacity 0.24s ease, filter 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.36s ease, filter 0.16s ease, transform 0.16s ease;
 }
 
 html.ghb-bg-mode-image #ghb-bg-layer .ghb-bg-image {
+  display: block;
+}
+
+html.ghb-bg-mode-image.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
   opacity: 1;
 }
 
@@ -455,7 +466,7 @@ html.ghb-input-active .ghb-input-card > fieldset {
   border-radius: inherit !important;
 }
 
-/* 镂空描边伪元素基础层：严格贴合动态圆角与高度，pointer-events: none 绝不阻挡点击 */
+/* 镂空描边伪元素基础层：严格贴合动态圆角与高度，contain 限制重绘区域绝不波及长对话滚动容器 */
 html.ghb-input-active .ghb-input-card::before {
   content: "" !important;
   position: absolute !important;
@@ -463,6 +474,7 @@ html.ghb-input-active .ghb-input-card::before {
   border-radius: calc(var(--ghb-input-radius) + 1.5px) !important;
   padding: 2px !important;
   pointer-events: none !important;
+  contain: layout paint !important;
   z-index: 2 !important;
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -472,70 +484,136 @@ html.ghb-input-active .ghb-input-card::before {
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0) !important;
   mask-composite: exclude !important;
-  transition: opacity 0.24s ease, filter 0.24s ease;
+  transition: opacity 0.24s ease;
 }
 
-/* ---- 风格 1：starlight（星光流光渐变边框：#7C83FD -> #B784F7 -> #F4A7D6） ---- */
+/* ---- 风格 1：starlight（星光流光渐变边框，支持多套与自定义双色配色） ---- */
 html.ghb-input-active.ghb-input-style-starlight .ghb-input-card {
   box-shadow:
-    0 6px var(--ghb-input-glow-spread) rgba(124, 131, 253, var(--ghb-input-glow-alpha)),
-    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(244, 167, 214, calc(var(--ghb-input-glow-alpha) * 0.72)) !important;
+    0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), var(--ghb-input-glow-alpha)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.72)) !important;
 }
 
 html.ghb-input-active.ghb-input-style-starlight .ghb-input-card::before {
   background: conic-gradient(
     from var(--ghb-border-angle),
-    #7C83FD 0deg,
-    #B784F7 115deg,
-    #F4A7D6 225deg,
-    #9BA5FF 305deg,
-    #7C83FD 360deg
+    var(--ghb-border-c1) 0deg,
+    var(--ghb-border-cmid) 115deg,
+    var(--ghb-border-c2) 225deg,
+    var(--ghb-border-cmid) 310deg,
+    var(--ghb-border-c1) 360deg
   ) !important;
-  opacity: 0.9;
-  animation: ghb-starlight-spin 6.8s linear infinite !important;
+  opacity: 0.88;
+  animation: ghb-starlight-spin 8.4s linear infinite !important;
 }
 
-/* 聚焦或打字态：星光流光柔和提速并轻微增强光效 */
+/* 聚焦或打字态：星光流光柔和提速并轻微增强光效（仅切 opacity，避免 filter 离屏重绘） */
 html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within,
 html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card {
   box-shadow:
-    0 8px calc(var(--ghb-input-glow-spread) * 1.25) rgba(124, 131, 253, calc(var(--ghb-input-glow-alpha) * 1.28)),
-    0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(244, 167, 214, calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
+    0 8px calc(var(--ghb-input-glow-spread) * 1.25) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.28)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
 }
 
 html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within::before,
 html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card::before {
   opacity: 1;
-  filter: brightness(1.08);
-  animation-duration: 3.8s !important;
+  animation-duration: 4.5s !important;
 }
 
-/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光，偏护眼不刺眼） ---- */
+/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光，纯 opacity 合成动画，护眼不刺眼） ---- */
 html.ghb-input-active.ghb-input-style-morandi .ghb-input-card {
   box-shadow:
-    0 5px var(--ghb-input-glow-spread) rgba(143, 176, 158, calc(var(--ghb-input-glow-alpha) * 0.95)),
-    0 0 calc(var(--ghb-input-glow-spread) * 0.95) rgba(164, 178, 192, calc(var(--ghb-input-glow-alpha) * 0.65)) !important;
+    0 5px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.88)),
+    0 0 calc(var(--ghb-input-glow-spread) * 0.95) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.62)) !important;
 }
 
 html.ghb-input-active.ghb-input-style-morandi .ghb-input-card::before {
   padding: 1.8px !important;
   background: linear-gradient(
     135deg,
-    #8FB09E 0%,
-    #A2B4C2 48%,
-    #D1C7B7 100%
+    var(--ghb-border-c1) 0%,
+    var(--ghb-border-cmid) 50%,
+    var(--ghb-border-c2) 100%
   ) !important;
-  animation: ghb-morandi-breathe 4.8s ease-in-out infinite !important;
+  will-change: opacity;
+  animation: ghb-morandi-breathe 5.2s ease-in-out infinite !important;
 }
 
 html.ghb-input-active.ghb-input-style-morandi .ghb-input-card:focus-within,
 html.ghb-input-active.ghb-input-style-morandi[data-ghb-ai-state="typing"] .ghb-input-card {
   box-shadow:
-    0 7px calc(var(--ghb-input-glow-spread) * 1.18) rgba(143, 176, 158, calc(var(--ghb-input-glow-alpha) * 1.18)),
-    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(209, 199, 183, calc(var(--ghb-input-glow-alpha) * 0.8)) !important;
+    0 7px calc(var(--ghb-input-glow-spread) * 1.18) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.14)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.78)) !important;
 }
 
-/* ---- 风格 3：glass（极简毛玻璃细边，通透轻盈） ---- */
+/* ---- 风格 3：frost（冬日冰霜结冰：半透明霜冻光泽 + 1px 冰面高光 + 上沿细腻 SVG 霜晶/小雪顶） ---- */
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card {
+  box-shadow:
+    0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.92)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.68)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 2px 10px rgba(var(--ghb-border-c1-rgb), 0.14) !important;
+}
+
+html.ghb-input-active.ghb-input-style-frost[data-ghb-page-theme="dark"] .ghb-input-card {
+  box-shadow:
+    0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.05)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.2) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.75)),
+    inset 0 1px 0 rgba(235, 248, 255, 0.56),
+    inset 0 2px 12px rgba(var(--ghb-border-c1-rgb), 0.18) !important;
+}
+
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card::before {
+  padding: 1.9px !important;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    var(--ghb-border-frost-1) 24%,
+    var(--ghb-border-c1) 50%,
+    var(--ghb-border-frost-2) 76%,
+    rgba(255, 255, 255, 0.9) 100%
+  ) !important;
+  opacity: 0.95;
+}
+
+/* 顶部外沿细腻 SVG 霜晶、小雪顶与 1px 冰面高光（pointer-events: none 绝不遮挡点击与文字） */
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card::after {
+  content: "" !important;
+  position: absolute !important;
+  top: -6px !important;
+  left: calc(var(--ghb-input-radius) * 0.72) !important;
+  right: calc(var(--ghb-input-radius) * 0.72) !important;
+  height: 15px !important;
+  pointer-events: none !important;
+  z-index: 3 !important;
+  background-repeat: no-repeat !important;
+  background-position: top center !important;
+  background-size: 100% 15px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 18' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='iceLine' x1='0%25' y1='0%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF' stop-opacity='0'/%3E%3Cstop offset='12%25' stop-color='%23E8F7FF' stop-opacity='0.82'/%3E%3Cstop offset='50%25' stop-color='%23FFFFFF' stop-opacity='0.96'/%3E%3Cstop offset='88%25' stop-color='%23DFF3FF' stop-opacity='0.82'/%3E%3Cstop offset='100%25' stop-color='%23FFFFFF' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='snowCap' x1='0%25' y1='0%25' x2='0%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF' stop-opacity='0.92'/%3E%3Cstop offset='100%25' stop-color='%23CBEBFF' stop-opacity='0.28'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='0' y='7.2' width='600' height='1.1' fill='url(%23iceLine)'/%3E%3Cpath d='M36 7.8 C52 2.2, 82 1.8, 104 7.8 Z' fill='url(%23snowCap)'/%3E%3Cpath d='M104 7.8 C114 5.2, 128 5.2, 138 7.8 Z' fill='url(%23snowCap)' opacity='0.72'/%3E%3Cpath d='M456 7.8 C472 3.2, 502 2.2, 526 7.8 Z' fill='url(%23snowCap)' opacity='0.86'/%3E%3Cpath d='M254 7.8 C272 4.6, 304 4.2, 326 7.8 Z' fill='url(%23snowCap)' opacity='0.64'/%3E%3Cpath d='M188 7.8 L191 12.6 L194 7.8 Z M197 7.8 L199 10.6 L201 7.8 Z M414 7.8 L416.8 12.2 L419.6 7.8 Z M548 7.8 L550 11 L552 7.8 Z' fill='%23D6F1FF' opacity='0.62'/%3E%3Cpath d='M72 4.4 L73 1.4 L74 4.4 L77 5.2 L74 6 L73 9 L72 6 L69 5.2 Z' fill='%23FFFFFF' opacity='0.85'/%3E%3Cpath d='M492 4.6 L492.8 2.2 L493.6 4.6 L496 5.2 L493.6 5.8 L492.8 8.2 L492 5.8 L489.6 5.2 Z' fill='%23FFFFFF' opacity='0.78'/%3E%3C/svg%3E") !important;
+  contain: layout paint !important;
+  filter: drop-shadow(0 1px 4px rgba(var(--ghb-border-c1-rgb), 0.42)) !important;
+  opacity: 0.92;
+  transition: opacity 0.24s ease;
+}
+
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within,
+html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card {
+  box-shadow:
+    0 8px calc(var(--ghb-input-glow-spread) * 1.24) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.22)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.38) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.9)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 2px 14px rgba(var(--ghb-border-c1-rgb), 0.2) !important;
+}
+
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within::before,
+html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card::before,
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within::after,
+html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card::after {
+  opacity: 1;
+}
+
+/* ---- 风格 4：glass（极简毛玻璃细边，通透轻盈） ---- */
 html.ghb-input-active.ghb-input-style-glass .ghb-input-card {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(15, 23, 34, calc(var(--ghb-input-glow-alpha) * 0.42)),
@@ -567,11 +645,84 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-inp
 html.ghb-input-active.ghb-input-style-glass .ghb-input-card:focus-within::before,
 html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-input-card::before {
   opacity: 1;
-  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.ghb-input-active .ghb-input-card::before {
+    animation: none !important;
+  }
 }
 
 /* ==========================================================================
-   8. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
+   8. 阶段 2.5：代码块护眼柔化（可选开关，将刺眼纯黑代码块柔化为深柔炭灰与细边框）
+   ========================================================================== */
+
+html.ghb-soft-code code-block .code-block,
+html.ghb-soft-code .code-block {
+  background-color: rgba(28, 32, 40, 0.92) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 34, 0.08) !important;
+  overflow: hidden;
+}
+
+html.ghb-soft-code code-block .code-block-decoration,
+html.ghb-soft-code .code-block .code-block-decoration {
+  background-color: rgba(38, 44, 54, 0.94) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #d0d8e4 !important;
+}
+
+html.ghb-soft-code code-block .code-block-decoration button,
+html.ghb-soft-code code-block .code-block-decoration mat-icon,
+html.ghb-soft-code .code-block .code-block-decoration button,
+html.ghb-soft-code .code-block .code-block-decoration mat-icon {
+  color: #cbd5e1 !important;
+}
+
+html.ghb-soft-code code-block .formatted-code-block-internal-container,
+html.ghb-soft-code code-block .code-container,
+html.ghb-soft-code code-block pre,
+html.ghb-soft-code .code-block pre {
+  background-color: rgba(28, 32, 40, 0.92) !important;
+  border: none !important;
+  color: #e4eaf2 !important;
+}
+
+/* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块 */
+html.ghb-soft-code message-content pre:not(.code-block pre),
+html.ghb-soft-code model-response pre:not(.code-block pre) {
+  background-color: rgba(28, 32, 40, 0.92) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  border-radius: 12px !important;
+  color: #e4eaf2 !important;
+}
+
+/* ==========================================================================
+   9. 阶段 2.6：输入框局部氛围微效画布（宽同输入框 × 高 75px，顶部与左右自然渐隐）
+   ========================================================================== */
+
+#ghb-effects-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483635;
+  pointer-events: none;
+  display: none;
+  contain: strict;
+  will-change: transform;
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 28%, #000 58%, #000 92%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 28%, #000 58%, #000 92%, transparent 100%),
+    linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-composite: intersect;
+}
+
+/* ==========================================================================
+   10. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
    ========================================================================== */
 
 html.ghb-bg-active .cdk-overlay-container,

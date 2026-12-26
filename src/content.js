@@ -1,7 +1,11 @@
 /**
- * Gemini Hakimi Beautifier - Content Script 主入口
- * 阶段 1/4：调度 ThemeEngine（背景 + 护眼）与 PanelUI（Shadow DOM 抽屉），
- * 并与 chrome.storage.local 及 Popup 保持实时双向同步。
+ * Gemini Hakimi Beautifier - Content Script 主入口（阶段 2.6 轻量优先启动版）
+ *
+ * 启动与运行优化：
+ * 1. 存储拆分 + 轻量优先启动：先毫秒级读取 ghb_config 立即应用护眼色、侧边栏、代码块柔化、输入框边框与局部特效；
+ *    仅当当前背景模式需要壁纸（或面板首次打开需要预览）时，再异步读取 ghb_wallpaper 淡入渲染，消除首屏卡顿与白屏闪烁。
+ * 2. 悬浮抽屉懒加载：首屏仅挂载极简星光猫爪悬浮球，设置抽屉控件与监听器延迟到首次点击时构建。
+ * 3. 轻量/壁纸变更解耦：滑块与开关持久化只写 ghb_config，绝不反复读写大体积壁纸数据。
  */
 (function initGHBContent(global) {
   'use strict';
@@ -17,31 +21,97 @@
   const Storage = GHB.Storage;
   const DomLocator = GHB.DomLocator;
   const ThemeEngine = GHB.ThemeEngine;
+  const EffectsEngine = GHB.EffectsEngine;
   const PanelUI = GHB.PanelUI;
 
   let currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
   let persistTimer = null;
   let pendingLocalSaves = 0;
+  let pendingWallpaperSaves = 0;
+  let wallpaperLoaded = false;
+  let wallpaperLoadingPromise = null;
   let panelUI = null;
 
   const themeEngine = new ThemeEngine();
+  const effectsEngine = new EffectsEngine();
   const domLocator = new DomLocator();
 
   /**
-   * 将配置持久化到 chrome.storage.local（支持拖动滑块防抖与离散操作立即保存）
+   * 统一将配置应用到主题引擎与局部氛围微效引擎
+   * @param {ReturnType<typeof Config.normalizeConfig>} config
+   */
+  function applyAllEngines(config) {
+    themeEngine.apply(config);
+    effectsEngine.apply(config);
+  }
+
+  /**
+   * 按需异步读取独立存储的壁纸（ghb_wallpaper），并平滑淡入渲染
+   */
+  function ensureWallpaperLoaded() {
+    if (wallpaperLoaded) {
+      return Promise.resolve();
+    }
+    if (wallpaperLoadingPromise) {
+      return wallpaperLoadingPromise;
+    }
+
+    wallpaperLoadingPromise = Storage.loadWallpaper()
+      .then((wp) => {
+        wallpaperLoaded = true;
+        currentConfig.background.imageDataUrl = wp.dataUrl;
+        currentConfig.background.hasWallpaper = Boolean(wp.dataUrl);
+        if (wp.dataUrl && wp.meta && wp.meta.sizeBytes > 0) {
+          currentConfig.background.imageMeta = wp.meta;
+        }
+        themeEngine.setWallpaper(wp.dataUrl);
+        if (panelUI) {
+          panelUI.setConfig(currentConfig);
+        }
+      })
+      .catch((err) => {
+        console.warn('[GHB] 异步读取壁纸失败:', err);
+      })
+      .finally(() => {
+        wallpaperLoadingPromise = null;
+      });
+
+    return wallpaperLoadingPromise;
+  }
+
+  /**
+   * 持久化轻量配置到 ghb_config（绝不写入 imageDataUrl 大字符串）
    * @param {ReturnType<typeof Config.normalizeConfig>} nextConfig
    * @param {{ persistImmediate?: boolean }} [options]
    */
   function handleLocalConfigChange(nextConfig, options = {}) {
-    currentConfig = Config.normalizeConfig(nextConfig);
-    themeEngine.apply(currentConfig);
+    const prevImageDataUrl = currentConfig.background.imageDataUrl;
+    const normalized = Config.normalizeConfig(nextConfig);
+
+    // 保留内存中已加载的壁纸引用，防止轻量更新把当前渲染壁纸冲掉
+    if (!normalized.background.imageDataUrl && normalized.background.hasWallpaper && prevImageDataUrl) {
+      normalized.background.imageDataUrl = prevImageDataUrl;
+    }
+
+    currentConfig = normalized;
+    applyAllEngines(currentConfig);
+
+    // 若用户刚切换到壁纸模式且壁纸尚未从 ghb_wallpaper 读入内存，立即按需异步淡入
+    if (
+      currentConfig.enabled &&
+      currentConfig.background.mode === 'image' &&
+      currentConfig.background.hasWallpaper &&
+      !currentConfig.background.imageDataUrl
+    ) {
+      ensureWallpaperLoaded();
+    }
 
     const doSave = async (snapshot) => {
       pendingLocalSaves += 1;
       try {
-        await Storage.saveConfig(snapshot);
+        await Storage.saveLightConfig(snapshot);
       } catch (err) {
-        console.warn('[GHB] 配置保存失败:', err);
+        console.warn('[GHB] 轻量配置保存失败:', err);
       } finally {
         // 延迟一拍递减计数，避免自身写入触发的 onChanged 回弹覆盖正在拖动的滑块
         setTimeout(() => {
@@ -55,7 +125,7 @@
       persistTimer = null;
       doSave(currentConfig);
     } else {
-      const snapshot = Config.deepClone(currentConfig);
+      const snapshot = Config.stripWallpaperData(currentConfig);
       persistTimer = setTimeout(() => {
         persistTimer = null;
         doSave(snapshot);
@@ -64,28 +134,52 @@
   }
 
   /**
-   * 重置配置并同步刷新页面与面板
+   * 独立持久化壁纸上传或清除操作（仅操作 ghb_wallpaper）
+   * @param {{ dataUrl: string, meta: { name: string, width: number, height: number, sizeBytes: number } }} payload
+   */
+  async function handleWallpaperChange(payload) {
+    pendingWallpaperSaves += 1;
+    try {
+      if (payload && payload.dataUrl) {
+        await Storage.saveWallpaper(payload.dataUrl, payload.meta);
+        wallpaperLoaded = true;
+      } else {
+        await Storage.clearWallpaper();
+        wallpaperLoaded = true;
+      }
+    } finally {
+      setTimeout(() => {
+        pendingWallpaperSaves = Math.max(0, pendingWallpaperSaves - 1);
+      }, 60);
+    }
+  }
+
+  /**
+   * 重置全部配置（同时清空 ghb_config 与 ghb_wallpaper）
    */
   async function handleResetConfig() {
     clearTimeout(persistTimer);
     persistTimer = null;
     pendingLocalSaves += 1;
+    pendingWallpaperSaves += 1;
     try {
       const fresh = await Storage.resetConfig();
+      wallpaperLoaded = true;
       currentConfig = fresh;
-      themeEngine.apply(fresh);
+      applyAllEngines(fresh);
       if (panelUI) {
         panelUI.setConfig(fresh);
       }
     } finally {
       setTimeout(() => {
         pendingLocalSaves = Math.max(0, pendingLocalSaves - 1);
+        pendingWallpaperSaves = Math.max(0, pendingWallpaperSaves - 1);
       }, 60);
     }
   }
 
   /**
-   * 挂载 Shadow DOM 设置面板
+   * 挂载 Shadow DOM 悬浮球（设置抽屉保持懒加载，直到用户首次点击才构建）
    */
   function mountPanel() {
     if (panelUI) {
@@ -97,11 +191,12 @@
     panelUI = new PanelUI({
       initialConfig: currentConfig,
       onConfigChange: handleLocalConfigChange,
+      onWallpaperChange: handleWallpaperChange,
+      onNeedWallpaper: ensureWallpaperLoaded,
       onReset: handleResetConfig
     });
     panelUI.mount();
 
-    // 挂载完成后同步一次当前定位与 AI 状态快照
     const snap = domLocator.getInputBox();
     panelUI.setLocatorStatus({
       located: Boolean(snap.element),
@@ -111,15 +206,52 @@
   }
 
   /**
-   * 监听来自 Popup 或其他标签页的存储变更
+   * 监听来自 Popup 或其他标签页的轻量配置变更（ghb_config）
    */
-  Storage.onConfigChange((nextConfig) => {
-    // 若当前页面正有滑块防抖保存或刚刚写入，忽略自身回声
+  Storage.onConfigChange((nextLightConfig) => {
     if (persistTimer !== null || pendingLocalSaves > 0) {
       return;
     }
-    currentConfig = nextConfig;
-    themeEngine.apply(currentConfig);
+
+    const prevImageDataUrl = currentConfig.background.imageDataUrl;
+    const merged = Config.normalizeConfig(nextLightConfig);
+    if (merged.background.hasWallpaper && prevImageDataUrl) {
+      merged.background.imageDataUrl = prevImageDataUrl;
+    }
+
+    currentConfig = merged;
+    applyAllEngines(currentConfig);
+
+    if (
+      currentConfig.enabled &&
+      currentConfig.background.mode === 'image' &&
+      currentConfig.background.hasWallpaper &&
+      !currentConfig.background.imageDataUrl
+    ) {
+      ensureWallpaperLoaded();
+    }
+
+    if (panelUI) {
+      panelUI.setConfig(currentConfig);
+    }
+  });
+
+  /**
+   * 监听来自其他标签页的壁纸变更（ghb_wallpaper）
+   */
+  Storage.onWallpaperChange((wp) => {
+    if (pendingWallpaperSaves > 0) {
+      return;
+    }
+    wallpaperLoaded = true;
+    currentConfig.background.imageDataUrl = wp.dataUrl;
+    currentConfig.background.hasWallpaper = Boolean(wp.dataUrl);
+    if (wp.dataUrl && wp.meta && wp.meta.sizeBytes > 0) {
+      currentConfig.background.imageMeta = wp.meta;
+    } else if (!wp.dataUrl) {
+      currentConfig.background.imageMeta = { name: '', width: 0, height: 0, sizeBytes: 0 };
+    }
+    themeEngine.setWallpaper(wp.dataUrl);
     if (panelUI) {
       panelUI.setConfig(currentConfig);
     }
@@ -160,14 +292,19 @@
   });
 
   /**
-   * 启动入口：尽早初始化主题层、输入框定位器并加载配置，DOM 就绪后挂载悬浮球与抽屉
+   * 轻量优先启动入口：
+   * 1. 先毫秒级读取 ghb_config 立即渲染护眼背景、侧边栏、边框与局部特效；
+   * 2. 仅当背景模式为 image 且已存壁纸时，再异步读取 ghb_wallpaper 平滑淡入；
+   * 3. DOM 就绪后仅挂载轻量悬浮球，设置抽屉延迟到首次点击再初始化。
    */
   async function bootstrap() {
     themeEngine.init();
+    effectsEngine.init();
 
-    // 绑定输入框定位变化（驱动阶段 2 边框，并预留给阶段 3 桌宠订阅）
+    // 绑定输入框定位变化（驱动边框目标标记与输入框局部氛围画布跟随）
     domLocator.onInputBoxChange(({ element, rect }) => {
       themeEngine.setInputBoxTarget(element);
+      effectsEngine.setInputBoxRect(rect);
       if (panelUI) {
         panelUI.setLocatorStatus({
           located: Boolean(element),
@@ -177,8 +314,11 @@
     });
 
     // 绑定 AI 生命周期状态变化（idle / typing / thinking / delivered）
-    domLocator.onStateChange((state) => {
+    domLocator.onStateChange((state, prevState) => {
       themeEngine.setInteractionState(state);
+      if (state === 'thinking' && prevState !== 'thinking') {
+        effectsEngine.triggerSendBurst();
+      }
       if (panelUI) {
         panelUI.setLocatorStatus({ state });
       }
@@ -187,13 +327,23 @@
     domLocator.start();
 
     try {
-      currentConfig = await Storage.loadConfig();
+      currentConfig = await Storage.loadLightConfig();
     } catch (err) {
-      console.warn('[GHB] 读取本地配置失败，已回退默认配置:', err);
+      console.warn('[GHB] 读取轻量配置失败，已回退默认配置:', err);
       currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
     }
 
-    themeEngine.apply(currentConfig);
+    // 毫秒级立即生效：护眼色、侧边栏、代码块柔化、输入框边框、局部微效
+    applyAllEngines(currentConfig);
+
+    // 仅当当前模式真正需要壁纸时才异步读取 ghb_wallpaper 并淡入渲染
+    if (
+      currentConfig.enabled &&
+      currentConfig.background.mode === 'image' &&
+      currentConfig.background.hasWallpaper
+    ) {
+      ensureWallpaperLoaded();
+    }
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', mountPanel, { once: true });
@@ -201,9 +351,10 @@
       mountPanel();
     }
 
-    // 预留运行时接口：阶段 3/4 桌宠模块可直接通过 domLocator.onInputBoxChange / onStateChange 挂载
+    // 预留运行时接口：阶段 3/4 桌宠模块可直接通过 domLocator 订阅挂载
     GHB.runtime = {
       themeEngine,
+      effectsEngine,
       domLocator,
       getPanelUI: () => panelUI,
       getConfig: () => Config.deepClone(currentConfig)

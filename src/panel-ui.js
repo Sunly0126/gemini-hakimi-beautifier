@@ -1,6 +1,9 @@
 /**
- * Gemini Hakimi Beautifier - Shadow DOM 磨砂玻璃设置面板与星光猫爪悬浮球
- * 阶段 1/4：实现“护眼与背景”分区（支持纯纯色/渐变色与壁纸）、可拖拽悬浮球及后续阶段模块预留插槽。
+ * Gemini Hakimi Beautifier - Shadow DOM 磨砂玻璃设置面板与星光猫爪悬浮球（阶段 2.6 懒加载优化版）
+ * 优化重点：
+ * 1. 页面打开时仅挂载轻量的「星光猫爪」悬浮球（最小 CSS + 单按钮 DOM + 拖拽事件）。
+ * 2. 设置抽屉所有控件 HTML、样式与事件监听器均延迟到用户第一次点击悬浮球（或从 Popup 打开）时再构建初始化。
+ * 3. 悬浮球改用 GPU 合成友好的 translate3d 定位与 contain 隔离，抽屉关闭后置为 visibility: hidden 避免后台毛玻璃重绘。
  */
 (function initGHBPanelUI(global) {
   'use strict';
@@ -27,9 +30,9 @@
   `;
 
   /**
-   * 生成 Shadow DOM 内部隔离样式（全部使用 ghb- 前缀）
+   * 仅悬浮球所需的极简隔离样式（首屏注入，极低解析开销）
    */
-  function buildStyles() {
+  function buildFabStyles() {
     return `
       :host {
         all: initial;
@@ -51,16 +54,18 @@
         -webkit-font-smoothing: antialiased;
       }
 
-      /* 星光猫爪悬浮球：默认靠右侧偏上避开发送按钮，支持自由拖拽 */
+      /* 星光猫爪悬浮球：GPU translate3d 定位，contain 隔离重绘，默认避开右下角发送按钮 */
       .ghb-fab {
         position: fixed;
+        top: 0;
+        left: 0;
         width: ${FAB_SIZE}px;
         height: ${FAB_SIZE}px;
         border-radius: 50%;
         border: 1px solid rgba(255, 255, 255, 0.24);
         background: rgba(34, 44, 42, 0.66);
-        backdrop-filter: blur(14px) saturate(140%);
-        -webkit-backdrop-filter: blur(14px) saturate(140%);
+        backdrop-filter: blur(12px) saturate(135%);
+        -webkit-backdrop-filter: blur(12px) saturate(135%);
         color: #eef5f0;
         display: flex;
         align-items: center;
@@ -71,8 +76,10 @@
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
-        box-shadow: 0 8px 24px rgba(10, 16, 18, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-        transition: opacity 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease;
+        contain: layout style;
+        transform: translate3d(var(--ghb-fab-x, 0px), var(--ghb-fab-y, 0px), 0) scale(1);
+        box-shadow: 0 8px 22px rgba(10, 16, 18, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        transition: opacity 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
         padding: 0;
         outline: none;
         z-index: 2;
@@ -82,17 +89,18 @@
       .ghb-fab:focus-visible,
       .ghb-fab.ghb-fab-open {
         opacity: 1;
-        transform: scale(1.04);
+        transform: translate3d(var(--ghb-fab-x, 0px), var(--ghb-fab-y, 0px), 0) scale(1.04);
         background: rgba(44, 62, 56, 0.86);
-        box-shadow: 0 12px 28px rgba(10, 16, 18, 0.34), 0 0 0 3px rgba(164, 206, 182, 0.2);
+        box-shadow: 0 10px 26px rgba(10, 16, 18, 0.32), 0 0 0 3px rgba(164, 206, 182, 0.2);
       }
 
       .ghb-fab.ghb-fab-dragging {
         cursor: grabbing;
         opacity: 0.96;
-        transform: scale(1.06);
+        transform: translate3d(var(--ghb-fab-x, 0px), var(--ghb-fab-y, 0px), 0) scale(1.06);
         transition: none;
-        box-shadow: 0 16px 34px rgba(10, 16, 18, 0.42), 0 0 0 3px rgba(245, 199, 107, 0.28);
+        will-change: transform;
+        box-shadow: 0 14px 30px rgba(10, 16, 18, 0.38), 0 0 0 3px rgba(245, 199, 107, 0.28);
       }
 
       .ghb-fab.ghb-fab-disabled {
@@ -127,8 +135,15 @@
         opacity: 1;
         transform: scale(1);
       }
+    `;
+  }
 
-      /* 磨砂玻璃设置抽屉 */
+  /**
+   * 抽屉内部隔离样式（延迟到用户首次打开设置面板时再注入）
+   */
+  function buildDrawerStyles() {
+    return `
+      /* 磨砂玻璃设置抽屉（收起后 visibility: hidden 彻底停止后台毛玻璃重绘） */
       .ghb-drawer {
         position: fixed;
         right: 16px;
@@ -138,25 +153,29 @@
         max-height: min(700px, calc(100vh - 36px));
         border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.16);
-        background: rgba(24, 29, 34, 0.82);
-        backdrop-filter: blur(22px) saturate(150%);
-        -webkit-backdrop-filter: blur(22px) saturate(150%);
+        background: rgba(24, 29, 34, 0.84);
+        backdrop-filter: blur(20px) saturate(145%);
+        -webkit-backdrop-filter: blur(20px) saturate(145%);
         box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
         display: flex;
         flex-direction: column;
         overflow: hidden;
         pointer-events: none;
+        visibility: hidden;
         opacity: 0;
-        transform: translateY(14px) scale(0.97);
+        transform: translate3d(0, 14px, 0) scale(0.97);
         transform-origin: bottom right;
-        transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+        contain: layout style;
+        transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.22s;
         z-index: 3;
       }
 
       .ghb-drawer.ghb-open {
         pointer-events: auto;
+        visibility: visible;
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translate3d(0, 0, 0) scale(1);
+        transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
       }
 
       /* 顶部栏 */
@@ -239,11 +258,11 @@
         color: #ffffff;
       }
 
-      /* 分模块导航 Tabs（预留阶段 2~4 扩展槽位） */
+      /* 分模块导航 Tabs（阶段 1~2.5 已激活，预留阶段 3/4 扩展槽位） */
       .ghb-tabs {
         display: flex;
-        gap: 6px;
-        padding: 10px 16px 8px;
+        gap: 5px;
+        padding: 10px 14px 8px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.07);
       }
 
@@ -253,14 +272,15 @@
         background: rgba(255, 255, 255, 0.04);
         color: rgba(235, 242, 239, 0.72);
         border-radius: 9px;
-        padding: 6px 8px;
-        font-size: 12px;
+        padding: 6px 4px;
+        font-size: 11.5px;
         font-weight: 500;
+        white-space: nowrap;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 3px;
         transition: all 0.16s ease;
       }
 
@@ -462,6 +482,25 @@
       .ghb-field-disabled {
         opacity: 0.45;
         pointer-events: none;
+      }
+
+      .ghb-divider {
+        height: 1px;
+        background: rgba(255, 255, 255, 0.08);
+        margin: 1px 0;
+      }
+
+      .ghb-range-ticks {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10.5px;
+        color: rgba(226, 235, 231, 0.56);
+        padding: 0 2px;
+      }
+
+      .ghb-preset-span-2 {
+        grid-column: span 2;
       }
 
       /* 分段切换器 */
@@ -830,16 +869,22 @@
      * @param {{
      *   initialConfig: ReturnType<typeof Config.normalizeConfig>,
      *   onConfigChange: (nextConfig: any, options?: { persistImmediate?: boolean }) => void,
+     *   onWallpaperChange?: (payload: { dataUrl: string, meta: { name: string, width: number, height: number, sizeBytes: number } }) => Promise<void> | void,
+     *   onNeedWallpaper?: () => Promise<void> | void,
      *   onReset: () => Promise<void>
      * }} options
      */
     constructor(options) {
       this._config = Config.normalizeConfig(options.initialConfig);
       this._onConfigChange = options.onConfigChange;
+      this._onWallpaperChange = typeof options.onWallpaperChange === 'function' ? options.onWallpaperChange : null;
+      this._onNeedWallpaper = typeof options.onNeedWallpaper === 'function' ? options.onNeedWallpaper : null;
       this._onReset = options.onReset;
 
       this._host = null;
       this._shadow = null;
+      this._rootEl = null;
+      this._drawerMounted = false;
       this._isOpen = false;
       this._activeSection = 'background';
       this._resetArmed = false;
@@ -860,7 +905,7 @@
     }
 
     /**
-     * 挂载 Shadow DOM 宿主并渲染悬浮球与设置抽屉
+     * 首屏轻量挂载：仅创建 Shadow DOM 宿主与「星光猫爪」悬浮球，抽屉延迟到首次点击再构建
      */
     mount() {
       if (this._host && document.documentElement.contains(this._host)) {
@@ -877,10 +922,12 @@
       const shadow = host.attachShadow({ mode: 'open' });
       this._host = host;
       this._shadow = shadow;
+      this._drawerMounted = false;
+      this._els = {};
 
-      this._renderSkeleton();
-      this._bindEvents();
-      this._syncUI();
+      this._renderFabSkeleton();
+      this._bindFabEvents();
+      this._syncFabUI();
       this._applyFabPosition();
 
       global.removeEventListener('resize', this._boundResizeHandler);
@@ -888,15 +935,69 @@
     }
 
     /**
-     * 构建基础骨架（只渲染一次，后续增量同步状态，避免拖动滑块时丢失焦点）
+     * 仅渲染轻量悬浮球骨架（不构建任何抽屉控件 DOM）
      */
-    _renderSkeleton() {
+    _renderFabSkeleton() {
       const styleEl = document.createElement('style');
-      styleEl.textContent = buildStyles();
+      styleEl.textContent = buildFabStyles();
 
       const wrapper = document.createElement('div');
       wrapper.className = 'ghb-root';
+      wrapper.innerHTML = `
+        <!-- 星光猫爪悬浮球（支持自由拖拽，首次点击时懒加载设置抽屉） -->
+        <button
+          type="button"
+          class="ghb-fab"
+          id="ghb-fab"
+          title="点击打开设置，拖动可移动位置"
+          aria-label="打开 Gemini Hakimi Beautifier 设置面板"
+          aria-expanded="false"
+        >
+          ${PAW_STAR_SVG}
+          <span class="ghb-fab-dot" aria-hidden="true"></span>
+        </button>
+      `;
 
+      this._shadow.appendChild(styleEl);
+      this._shadow.appendChild(wrapper);
+      this._rootEl = wrapper;
+      this._els.fab = wrapper.querySelector('#ghb-fab');
+    }
+
+    /**
+     * 懒加载构建设置抽屉（仅在用户第一次点击悬浮球或从 Popup 打开时执行一次）
+     * @returns {boolean} 本次调用是否刚刚完成首次构建
+     */
+    _ensureDrawerMounted() {
+      if (this._drawerMounted || !this._shadow || !this._rootEl) {
+        return false;
+      }
+
+      const drawerStyleEl = document.createElement('style');
+      drawerStyleEl.textContent = buildDrawerStyles();
+      this._shadow.appendChild(drawerStyleEl);
+
+      this._renderDrawerSkeleton();
+      this._bindDrawerEvents();
+      this._drawerMounted = true;
+      this._syncDrawerUI();
+
+      // 若已保存自定义壁纸但尚未异步加载到内存，首次打开抽屉时按需拉取以显示预览图
+      if (
+        this._config.background.hasWallpaper &&
+        !this._config.background.imageDataUrl &&
+        this._onNeedWallpaper
+      ) {
+        Promise.resolve(this._onNeedWallpaper()).catch(() => {});
+      }
+
+      return true;
+    }
+
+    /**
+     * 构建设置抽屉骨架（仅首次打开面板时执行一次，后续增量同步状态）
+     */
+    _renderDrawerSkeleton() {
       const tabsHtml = Config.PANEL_SECTIONS.map((sec) => {
         const badge = sec.enabled ? '' : `<span class="ghb-tab-badge">S${sec.stage}</span>`;
         return `
@@ -966,7 +1067,7 @@
         (item) => `
           <button
             type="button"
-            class="ghb-preset-btn"
+            class="ghb-preset-btn${item.id === 'none' ? ' ghb-preset-span-2' : ''}"
             data-ghb-input-style="${item.id}"
             title="${item.desc}"
           >
@@ -979,7 +1080,44 @@
         `
       ).join('');
 
-      wrapper.innerHTML = `
+      const borderColorPresetsHtml = Config.BORDER_COLOR_PRESETS.map(
+        (preset) => `
+          <button
+            type="button"
+            class="ghb-preset-btn"
+            data-ghb-border-preset="${preset.id}"
+            data-ghb-border-c1="${preset.color1}"
+            data-ghb-border-c2="${preset.color2}"
+            title="${preset.desc}"
+          >
+            <span class="ghb-swatch" style="background:linear-gradient(135deg, ${preset.color1}, ${preset.color2});"></span>
+            <span class="ghb-preset-info">
+              <span class="ghb-preset-name">${preset.name}</span>
+              <span class="ghb-preset-hex">${preset.color1} · ${preset.color2}</span>
+            </span>
+          </button>
+        `
+      ).join('');
+
+      const effectTypesHtml = Config.EFFECT_TYPES.map(
+        (item) => `
+          <button
+            type="button"
+            class="ghb-preset-btn"
+            data-ghb-effect-type="${item.id}"
+            title="${item.desc}"
+          >
+            <span class="ghb-swatch" style="background:${item.preview};"></span>
+            <span class="ghb-preset-info">
+              <span class="ghb-preset-name">${item.name}</span>
+              <span class="ghb-preset-hex">${item.id === 'snow_input' ? '推荐 · 局部' : item.id}</span>
+            </span>
+          </button>
+        `
+      ).join('');
+
+      const drawerHost = document.createElement('div');
+      drawerHost.innerHTML = `
         <!-- 磨砂玻璃设置抽屉 -->
         <aside class="ghb-drawer" id="ghb-drawer" role="dialog" aria-label="Gemini Hakimi Beautifier 设置面板" aria-hidden="true">
           <div class="ghb-header">
@@ -987,7 +1125,7 @@
               <div class="ghb-brand-icon">${PAW_STAR_SVG}</div>
               <div class="ghb-brand-text">
                 <span class="ghb-title">Hakimi Beautifier</span>
-                <span class="ghb-subtitle">纯前端视觉美化 · 阶段 2/4</span>
+                <span class="ghb-subtitle">纯前端视觉美化 · 轻量优化版</span>
               </div>
             </div>
             <div class="ghb-header-actions">
@@ -1032,6 +1170,19 @@
                     max="${Config.LIMITS.eyeCareWarmth.max}"
                     step="1"
                   />
+                </div>
+
+                <div class="ghb-divider"></div>
+
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">代码块护眼柔化</div>
+                    <div class="ghb-card-desc">将刺眼纯黑代码块柔和为深柔炭灰与细边框，浅色护眼背景下更协调</div>
+                  </div>
+                  <label class="ghb-switch" title="开启或关闭代码块护眼柔化">
+                    <input type="checkbox" id="ghb-soft-code-toggle" />
+                    <span class="ghb-switch-track"></span>
+                  </label>
                 </div>
               </div>
 
@@ -1150,7 +1301,7 @@
                     <div class="ghb-preview-wrap">
                       <img id="ghb-wallpaper-preview" class="ghb-preview-img ghb-hidden" alt="当前壁纸预览" />
                       <div id="ghb-wallpaper-empty" class="ghb-preview-empty">
-                        尚未选择本地壁纸<br/>上传后自动经 Canvas 压缩为 WebP（≤1.5MB）
+                        尚未选择本地壁纸<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB）
                       </div>
                     </div>
 
@@ -1281,7 +1432,7 @@
               </div>
             </section>
 
-            <!-- 分区 2：输入框美化（阶段 2） -->
+            <!-- 分区 2：输入框美化（阶段 2 & 2.5） -->
             <section id="ghb-section-inputBox" data-ghb-section="inputBox" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
               <div class="ghb-card">
                 <div class="ghb-card-head">
@@ -1293,7 +1444,56 @@
 
                 <div class="ghb-presets">${inputStylesHtml}</div>
                 <div class="ghb-notice" id="ghb-input-style-desc">
-                  蓝紫→薰衣草→星粉柔和环绕流动，聚焦打字时光效微增强
+                  双色流光柔和环绕流动，聚焦打字时光效微增强
+                </div>
+              </div>
+
+              <!-- 边框配色卡片（作用于 starlight / morandi / frost） -->
+              <div class="ghb-card" id="ghb-border-color-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">边框配色</div>
+                    <div class="ghb-card-desc" id="ghb-border-color-desc">作用于星光流光、莫兰迪呼吸与冬日冰霜的高光色</div>
+                  </div>
+                </div>
+
+                <div class="ghb-field">
+                  <span class="ghb-label">一键配色预设</span>
+                  <div class="ghb-presets">${borderColorPresetsHtml}</div>
+                </div>
+
+                <div class="ghb-color-grid-2">
+                  <div class="ghb-field">
+                    <span class="ghb-label">自定义颜色 1</span>
+                    <div class="ghb-color-picker-row">
+                      <input type="color" class="ghb-color-input" id="ghb-border-c1-color" aria-label="边框颜色 1 取色器" />
+                      <input
+                        type="text"
+                        class="ghb-hex-input"
+                        id="ghb-border-c1-hex"
+                        maxlength="7"
+                        placeholder="#7C83FD"
+                        spellcheck="false"
+                        aria-label="边框颜色 1 Hex 输入"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="ghb-field">
+                    <span class="ghb-label">自定义颜色 2</span>
+                    <div class="ghb-color-picker-row">
+                      <input type="color" class="ghb-color-input" id="ghb-border-c2-color" aria-label="边框颜色 2 取色器" />
+                      <input
+                        type="text"
+                        class="ghb-hex-input"
+                        id="ghb-border-c2-hex"
+                        maxlength="7"
+                        placeholder="#F4A7D6"
+                        spellcheck="false"
+                        aria-label="边框颜色 2 Hex 输入"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1371,6 +1571,71 @@
               </div>
             </section>
 
+            <!-- 分区 3：输入框局部氛围微效（阶段 2.6 重构） -->
+            <section id="ghb-section-effects" data-ghb-section="effects" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="ghb-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">输入框局部氛围微效</div>
+                    <div class="ghb-card-desc">仅限输入框上沿 75px 局部区域并边缘自然渐隐，绝不遮挡对话文字</div>
+                  </div>
+                </div>
+
+                <div class="ghb-presets">${effectTypesHtml}</div>
+                <div class="ghb-notice" id="ghb-effect-type-desc">
+                  默认推荐：输入框上沿径向柔光细雪点，随微风缓落并触沿平滑消融
+                </div>
+              </div>
+
+              <div class="ghb-card" id="ghb-effect-params-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">微效参数调节</div>
+                    <div class="ghb-card-desc">内置 30fps 节流与 DPR ≤ 1.5 限制，关闭特效即彻底卸载画布零开销</div>
+                  </div>
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-effect-density">粒子密度</label>
+                    <span class="ghb-value" id="ghb-effect-density-val">低</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-effect-density"
+                    type="range"
+                    min="${Config.LIMITS.effectDensity.min}"
+                    max="${Config.LIMITS.effectDensity.max}"
+                    step="1"
+                  />
+                  <div class="ghb-range-ticks">
+                    <span>低（护眼）</span>
+                    <span>中</span>
+                    <span>高</span>
+                  </div>
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-effect-speed">飘落速度</label>
+                    <span class="ghb-value" id="ghb-effect-speed-val">1.0x</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-effect-speed"
+                    type="range"
+                    min="${Config.LIMITS.effectSpeed.min}"
+                    max="${Config.LIMITS.effectSpeed.max}"
+                    step="10"
+                  />
+                </div>
+              </div>
+
+              <div class="ghb-notice">
+                轻互动彩蛋：开启任意氛围特效后，发送消息触发 AI 思考（thinking）时，输入框上沿将短暂抖落或散开少量对应微粒子。
+              </div>
+            </section>
+
             <!-- 预留分区占位容器（阶段 3~4：小桌宠） -->
             <section id="ghb-section-placeholder" class="ghb-hidden"></section>
           </div>
@@ -1383,50 +1648,38 @@
             </div>
           </div>
         </aside>
-
-        <!-- 星光猫爪悬浮球（支持自由拖拽，点击展开设置抽屉） -->
-        <button
-          type="button"
-          class="ghb-fab"
-          id="ghb-fab"
-          title="点击打开设置，拖动可移动位置"
-          aria-label="打开 Gemini Hakimi Beautifier 设置面板"
-          aria-expanded="false"
-        >
-          ${PAW_STAR_SVG}
-          <span class="ghb-fab-dot" aria-hidden="true"></span>
-        </button>
       `;
 
-      this._shadow.appendChild(styleEl);
-      this._shadow.appendChild(wrapper);
+      const drawerEl = drawerHost.firstElementChild;
+      this._rootEl.insertBefore(drawerEl, this._els.fab);
 
-      const q = (sel) => this._shadow.querySelector(sel);
-      this._els = {
-        fab: q('#ghb-fab'),
-        drawer: q('#ghb-drawer'),
+      const q = (sel) => drawerEl.querySelector(sel);
+      Object.assign(this._els, {
+        drawer: drawerEl,
         body: q('#ghb-body'),
         closeBtn: q('#ghb-close-btn'),
         masterToggle: q('#ghb-master-toggle'),
-        tabBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-tab]')),
+        tabBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-tab]')),
         bgSection: q('#ghb-section-background'),
         inputBoxSection: q('#ghb-section-inputBox'),
+        effectsSection: q('#ghb-section-effects'),
         placeholderSection: q('#ghb-section-placeholder'),
         eyeCareToggle: q('#ghb-eyecare-toggle'),
         eyeCareWarmthWrap: q('#ghb-eyecare-warmth-wrap'),
         eyeCareWarmth: q('#ghb-eyecare-warmth'),
         eyeCareWarmthVal: q('#ghb-eyecare-warmth-val'),
-        bgModeBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-bg-mode]')),
+        softCodeToggle: q('#ghb-soft-code-toggle'),
+        bgModeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-bg-mode]')),
         panelNative: q('#ghb-panel-native'),
         panelSolid: q('#ghb-panel-solid'),
         panelImage: q('#ghb-panel-image'),
-        solidTypeBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-solid-type]')),
+        solidTypeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-solid-type]')),
         solidPurePanel: q('#ghb-solid-pure-panel'),
         solidGradientPanel: q('#ghb-solid-gradient-panel'),
-        presetBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-preset]')),
+        presetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-preset]')),
         solidColor: q('#ghb-solid-color'),
         solidHex: q('#ghb-solid-hex'),
-        gradPresetBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-grad-id]')),
+        gradPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-grad-id]')),
         gradStartColor: q('#ghb-grad-start-color'),
         gradStartHex: q('#ghb-grad-start-hex'),
         gradEndColor: q('#ghb-grad-end-color'),
@@ -1442,23 +1695,30 @@
         clearWallpaperBtn: q('#ghb-clear-wallpaper-btn'),
         bgBlur: q('#ghb-bg-blur'),
         bgBlurVal: q('#ghb-bg-blur-val'),
-        overlayToneBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-overlay-tone]')),
+        overlayToneBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-overlay-tone]')),
         bgOverlay: q('#ghb-bg-overlay'),
         bgOverlayVal: q('#ghb-bg-overlay-val'),
         contentTransparencyWrap: q('#ghb-content-transparency-wrap'),
         contentTransparency: q('#ghb-content-transparency'),
         contentTransparencyVal: q('#ghb-content-transparency-val'),
-        sidebarModeBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-sidebar-mode]')),
+        sidebarModeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-sidebar-mode]')),
         sidebarNativeTip: q('#ghb-sidebar-native-tip'),
         sidebarCustomPanel: q('#ghb-sidebar-custom-panel'),
-        sidebarPresetBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-sidebar-preset]')),
+        sidebarPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-sidebar-preset]')),
         sidebarColor: q('#ghb-sidebar-color'),
         sidebarHex: q('#ghb-sidebar-hex'),
         sidebarOpacityWrap: q('#ghb-sidebar-opacity-wrap'),
         sidebarOpacity: q('#ghb-sidebar-opacity'),
         sidebarOpacityVal: q('#ghb-sidebar-opacity-val'),
-        inputStyleBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-input-style]')),
+        inputStyleBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-input-style]')),
         inputStyleDesc: q('#ghb-input-style-desc'),
+        borderColorCard: q('#ghb-border-color-card'),
+        borderColorDesc: q('#ghb-border-color-desc'),
+        borderPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-border-preset]')),
+        borderC1Color: q('#ghb-border-c1-color'),
+        borderC1Hex: q('#ghb-border-c1-hex'),
+        borderC2Color: q('#ghb-border-c2-color'),
+        borderC2Hex: q('#ghb-border-c2-hex'),
         inputParamsCard: q('#ghb-input-params-card'),
         inputBgOpacity: q('#ghb-input-bg-opacity'),
         inputBgOpacityVal: q('#ghb-input-bg-opacity-val'),
@@ -1469,28 +1729,43 @@
         inputGlow: q('#ghb-input-glow'),
         inputGlowVal: q('#ghb-input-glow-val'),
         locatorStatus: q('#ghb-locator-status'),
+        effectTypeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-effect-type]')),
+        effectTypeDesc: q('#ghb-effect-type-desc'),
+        effectParamsCard: q('#ghb-effect-params-card'),
+        effectDensity: q('#ghb-effect-density'),
+        effectDensityVal: q('#ghb-effect-density-val'),
+        effectSpeed: q('#ghb-effect-speed'),
+        effectSpeedVal: q('#ghb-effect-speed-val'),
         saveStatus: q('#ghb-save-status'),
         resetFabBtn: q('#ghb-reset-fab-btn'),
         resetBtn: q('#ghb-reset-btn')
-      };
+      });
     }
 
     /**
-     * 绑定面板交互与悬浮球 Pointer 拖拽事件
+     * 仅绑定悬浮球事件（首屏挂载）
      */
-    _bindEvents() {
-      const els = this._els;
+    _bindFabEvents() {
+      const fab = this._els.fab;
+      if (!fab) return;
 
       // 悬浮球 Pointer 拖拽（<= 5px 视为点击，> 5px 视为拖拽且不触发面板开关）
       this._bindFabDragEvents();
 
       // 键盘无障碍支持（Enter / Space 打开抽屉）
-      els.fab.addEventListener('keydown', (event) => {
+      fab.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           this.toggle();
         }
       });
+    }
+
+    /**
+     * 绑定设置抽屉内部所有控件事件（延迟到首次打开面板时执行）
+     */
+    _bindDrawerEvents() {
+      const els = this._els;
 
       els.closeBtn.addEventListener('click', () => this.close());
 
@@ -1522,6 +1797,13 @@
         this._commitUpdate((draft) => {
           draft.eyeCare.warmth = val;
         }, false);
+      });
+
+      // 代码块护眼柔化开关
+      els.softCodeToggle.addEventListener('change', () => {
+        this._commitUpdate((draft) => {
+          draft.eyeCare.softenCodeBlock = els.softCodeToggle.checked;
+        }, true);
       });
 
       // 背景三模式切换
@@ -1627,13 +1909,22 @@
         await this._handleWallpaperUpload(file);
       });
 
-      // 一键清除壁纸
-      els.clearWallpaperBtn.addEventListener('click', () => {
-        if (!this._config.background.imageDataUrl) return;
+      // 一键清除壁纸（同步清空独立 ghb_wallpaper）
+      els.clearWallpaperBtn.addEventListener('click', async () => {
+        if (!this._config.background.hasWallpaper && !this._config.background.imageDataUrl) return;
+        const emptyMeta = { name: '', width: 0, height: 0, sizeBytes: 0 };
+        if (this._onWallpaperChange) {
+          try {
+            await this._onWallpaperChange({ dataUrl: '', meta: emptyMeta });
+          } catch (err) {
+            console.warn('[GHB] 清除壁纸失败:', err);
+          }
+        }
         this._setUploadMessage('ok', '已清除本地壁纸');
         this._commitUpdate((draft) => {
           draft.background.imageDataUrl = '';
-          draft.background.imageMeta = { name: '', width: 0, height: 0, sizeBytes: 0 };
+          draft.background.hasWallpaper = false;
+          draft.background.imageMeta = emptyMeta;
         }, true);
       });
 
@@ -1711,7 +2002,7 @@
         }, false);
       });
 
-      // 输入框美化：4 种边框风格切换
+      // 输入框美化：5 种边框风格切换
       els.inputStyleBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           const styleId = btn.getAttribute('data-ghb-input-style');
@@ -1719,6 +2010,67 @@
             draft.inputBox.style = styleId;
           }, true);
         });
+      });
+
+      // 输入框边框配色：6 套一键预设
+      els.borderPresetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const presetId = btn.getAttribute('data-ghb-border-preset');
+          const c1 = btn.getAttribute('data-ghb-border-c1');
+          const c2 = btn.getAttribute('data-ghb-border-c2');
+          this._commitUpdate((draft) => {
+            draft.inputBox.borderColorPreset = presetId;
+            draft.inputBox.borderColor1 = c1;
+            draft.inputBox.borderColor2 = c2;
+          }, true);
+        });
+      });
+
+      // 输入框自定义边框配色 1 & 2
+      this._bindColorPair(
+        els.borderC1Color,
+        els.borderC1Hex,
+        () => this._config.inputBox.borderColor1,
+        (draft, hex) => {
+          draft.inputBox.borderColorPreset = 'custom';
+          draft.inputBox.borderColor1 = hex;
+        }
+      );
+
+      this._bindColorPair(
+        els.borderC2Color,
+        els.borderC2Hex,
+        () => this._config.inputBox.borderColor2,
+        (draft, hex) => {
+          draft.inputBox.borderColorPreset = 'custom';
+          draft.inputBox.borderColor2 = hex;
+        }
+      );
+
+      // 氛围特效：5 种模式切换
+      els.effectTypeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const effectId = btn.getAttribute('data-ghb-effect-type');
+          this._commitUpdate((draft) => {
+            draft.effects.type = effectId;
+          }, true);
+        });
+      });
+
+      // 氛围粒子密度（1=低 / 2=中 / 3=高）
+      els.effectDensity.addEventListener('input', () => {
+        const val = Number(els.effectDensity.value);
+        this._commitUpdate((draft) => {
+          draft.effects.density = val;
+        }, false);
+      });
+
+      // 氛围粒子飘落速度（30% ~ 200%）
+      els.effectSpeed.addEventListener('input', () => {
+        const val = Number(els.effectSpeed.value);
+        this._commitUpdate((draft) => {
+          draft.effects.speed = val;
+        }, false);
       });
 
       // 输入框背景不透明度（30% ~ 100%）
@@ -1864,10 +2216,8 @@
         state.currentLeft = nextLeft;
         state.currentTop = nextTop;
 
-        fab.style.left = `${Math.round(nextLeft)}px`;
-        fab.style.top = `${Math.round(nextTop)}px`;
-        fab.style.right = 'auto';
-        fab.style.bottom = 'auto';
+        fab.style.setProperty('--ghb-fab-x', `${Math.round(nextLeft)}px`);
+        fab.style.setProperty('--ghb-fab-y', `${Math.round(nextTop)}px`);
       });
 
       const finishPointer = (event, cancelled) => {
@@ -1953,45 +2303,53 @@
       const clampedLeft = Math.round(clamp(rawLeft, VIEWPORT_MARGIN, maxLeft));
       const clampedTop = Math.round(clamp(rawTop, VIEWPORT_MARGIN, maxTop));
 
-      fab.style.left = `${clampedLeft}px`;
-      fab.style.top = `${clampedTop}px`;
-      fab.style.right = 'auto';
-      fab.style.bottom = 'auto';
+      fab.style.setProperty('--ghb-fab-x', `${clampedLeft}px`);
+      fab.style.setProperty('--ghb-fab-y', `${clampedTop}px`);
     }
 
     /**
-     * 处理本地壁纸上传与前端 Canvas WebP 压缩
+     * 处理本地壁纸上传与前端 Canvas WebP 压缩（≤1920px，质量 0.82，约 350KB，独立写入 ghb_wallpaper）
      * @param {File} file
      */
     async _handleWallpaperUpload(file) {
       this._isCompressing = true;
       this._els.uploadBtn.disabled = true;
       this._els.uploadBtn.textContent = '压缩处理中…';
-      this._setUploadMessage('', '正在通过 Canvas 压缩为 WebP（≤1.5MB）…');
+      this._setUploadMessage('', '正在压缩为高清 WebP（≤1920px，约 350KB）…');
 
       try {
         const compressed = await Storage.compressImageToWebP(file);
+        const meta = {
+          name: compressed.name,
+          width: compressed.width,
+          height: compressed.height,
+          sizeBytes: compressed.sizeBytes
+        };
+
+        if (this._onWallpaperChange) {
+          await this._onWallpaperChange({ dataUrl: compressed.dataUrl, meta });
+        }
+
         this._commitUpdate((draft) => {
           draft.background.mode = 'image';
           draft.background.imageDataUrl = compressed.dataUrl;
-          draft.background.imageMeta = {
-            name: compressed.name,
-            width: compressed.width,
-            height: compressed.height,
-            sizeBytes: compressed.sizeBytes
-          };
+          draft.background.hasWallpaper = true;
+          draft.background.imageMeta = meta;
         }, true);
         this._setUploadMessage(
           'ok',
-          `壁纸已保存（WebP ${Config.formatBytes(compressed.sizeBytes)}）`
+          `壁纸已保存（${compressed.width}×${compressed.height} · WebP ${Config.formatBytes(compressed.sizeBytes)}）`
         );
       } catch (err) {
         const message = err && err.message ? err.message : '壁纸处理失败，请重试';
         this._setUploadMessage('error', message);
       } finally {
         this._isCompressing = false;
-        this._els.uploadBtn.disabled = false;
-        this._els.uploadBtn.textContent = this._config.background.imageDataUrl ? '更换本地壁纸' : '上传本地壁纸';
+        if (this._els.uploadBtn) {
+          this._els.uploadBtn.disabled = false;
+          const hasWp = Boolean(this._config.background.hasWallpaper || this._config.background.imageDataUrl);
+          this._els.uploadBtn.textContent = hasWp ? '更换本地壁纸' : '上传本地壁纸';
+        }
       }
     }
 
@@ -2059,30 +2417,49 @@
     }
 
     /**
-     * 将当前配置状态同步到所有控件
+     * 仅同步悬浮球状态（首屏及抽屉未展开时零抽屉 DOM 操作）
+     */
+    _syncFabUI() {
+      const fab = this._els.fab;
+      if (!fab) return;
+      const cfg = this._config;
+      fab.classList.toggle('ghb-fab-disabled', !cfg.enabled);
+      fab.classList.toggle('ghb-eyecare-on', cfg.enabled && cfg.eyeCare.enabled);
+      fab.classList.toggle('ghb-fab-open', this._isOpen);
+      fab.setAttribute('aria-expanded', String(this._isOpen));
+    }
+
+    /**
+     * 将当前配置状态同步到悬浮球与已挂载的抽屉控件
      */
     _syncUI() {
       if (!this._shadow) return;
+      this._syncFabUI();
+      if (this._drawerMounted) {
+        this._syncDrawerUI();
+      }
+    }
+
+    /**
+     * 仅在抽屉已懒加载构建后同步抽屉内部所有控件状态
+     */
+    _syncDrawerUI() {
+      if (!this._drawerMounted || !this._shadow) return;
       const els = this._els;
       const cfg = this._config;
       const bg = cfg.background;
       const eye = cfg.eyeCare;
 
-      // 悬浮球状态
-      els.fab.classList.toggle('ghb-fab-disabled', !cfg.enabled);
-      els.fab.classList.toggle('ghb-eyecare-on', cfg.enabled && eye.enabled);
-      els.fab.classList.toggle('ghb-fab-open', this._isOpen);
-      els.fab.setAttribute('aria-expanded', String(this._isOpen));
-
       // 总开关与整体灰态
       els.masterToggle.checked = cfg.enabled;
       els.body.classList.toggle('ghb-muted', !cfg.enabled);
 
-      // 护眼模块
+      // 护眼模块与代码块柔化
       els.eyeCareToggle.checked = eye.enabled;
       els.eyeCareWarmth.value = String(eye.warmth);
       els.eyeCareWarmthVal.textContent = `${eye.warmth}%`;
       els.eyeCareWarmthWrap.classList.toggle('ghb-field-disabled', !eye.enabled);
+      els.softCodeToggle.checked = Boolean(eye.softenCodeBlock);
 
       // 背景三模式
       els.bgModeBtns.forEach((btn) => {
@@ -2135,8 +2512,9 @@
       els.gradAngle.value = String(bg.gradientAngle);
       els.gradAngleVal.textContent = `${bg.gradientAngle}°`;
 
-      // 本地壁纸预览与元信息
+      // 本地壁纸预览与元信息（兼容异步壁纸按需加载态）
       const hasImage = Boolean(bg.imageDataUrl);
+      const hasSavedWp = Boolean(bg.hasWallpaper || hasImage);
       if (hasImage) {
         if (els.wallpaperPreview.src !== bg.imageDataUrl) {
           els.wallpaperPreview.src = bg.imageDataUrl;
@@ -2153,14 +2531,17 @@
       } else {
         els.wallpaperPreview.removeAttribute('src');
         els.wallpaperPreview.classList.add('ghb-hidden');
+        els.wallpaperEmpty.innerHTML = hasSavedWp
+          ? '正在异步读取已保存的本地壁纸…'
+          : '尚未选择本地壁纸<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB）';
         els.wallpaperEmpty.classList.remove('ghb-hidden');
         els.wallpaperMeta.classList.add('ghb-hidden');
       }
 
       if (!this._isCompressing) {
-        els.uploadBtn.textContent = hasImage ? '更换本地壁纸' : '上传本地壁纸';
+        els.uploadBtn.textContent = hasSavedWp ? '更换本地壁纸' : '上传本地壁纸';
       }
-      els.clearWallpaperBtn.disabled = !hasImage || this._isCompressing;
+      els.clearWallpaperBtn.disabled = !hasSavedWp || this._isCompressing;
 
       // 模糊度、遮罩与主内容区背景通透度（壁纸模式）
       els.bgBlur.value = String(bg.blurPx);
@@ -2197,7 +2578,7 @@
       els.sidebarOpacity.value = String(sb.opacity);
       els.sidebarOpacityVal.textContent = `${sb.opacity}%`;
 
-      // 输入框美化参数同步（阶段 2）
+      // 输入框美化参数同步（阶段 2 & 2.5）
       const ib = cfg.inputBox;
       els.inputStyleBtns.forEach((btn) => {
         btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-input-style') === ib.style);
@@ -2206,6 +2587,29 @@
       if (els.inputStyleDesc && styleMeta) {
         els.inputStyleDesc.textContent = styleMeta.desc;
       }
+
+      const usesColorScheme = Boolean(styleMeta && styleMeta.usesColorScheme);
+      els.borderColorCard.classList.toggle('ghb-field-disabled', !usesColorScheme);
+      if (els.borderColorDesc) {
+        els.borderColorDesc.textContent = usesColorScheme
+          ? '作用于星光流光、莫兰迪呼吸与冬日冰霜的高光色'
+          : '当前边框风格不使用双色配色（切换至星光、莫兰迪或冬日冰霜即可生效）';
+      }
+
+      els.borderPresetBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-border-preset') === ib.borderColorPreset);
+      });
+      els.borderC1Color.value = ib.borderColor1;
+      if (this._shadow.activeElement !== els.borderC1Hex) {
+        els.borderC1Hex.value = ib.borderColor1;
+        els.borderC1Hex.classList.remove('ghb-invalid');
+      }
+      els.borderC2Color.value = ib.borderColor2;
+      if (this._shadow.activeElement !== els.borderC2Hex) {
+        els.borderC2Hex.value = ib.borderColor2;
+        els.borderC2Hex.classList.remove('ghb-invalid');
+      }
+
       els.inputParamsCard.classList.toggle('ghb-field-disabled', ib.style === 'none');
 
       els.inputBgOpacity.value = String(ib.bgOpacity);
@@ -2219,6 +2623,23 @@
 
       els.inputGlow.value = String(ib.glowIntensity);
       els.inputGlowVal.textContent = `${ib.glowIntensity}%`;
+
+      // 氛围特效参数同步（阶段 2.5）
+      const fx = cfg.effects;
+      els.effectTypeBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-effect-type') === fx.type);
+      });
+      const effectMeta = Config.EFFECT_TYPES.find((item) => item.id === fx.type);
+      if (els.effectTypeDesc && effectMeta) {
+        els.effectTypeDesc.textContent = effectMeta.desc;
+      }
+      els.effectParamsCard.classList.toggle('ghb-field-disabled', fx.type === 'none');
+
+      els.effectDensity.value = String(fx.density);
+      els.effectDensityVal.textContent = Config.EFFECT_DENSITY_LABELS[fx.density] || '低';
+
+      els.effectSpeed.value = String(fx.speed);
+      els.effectSpeedVal.textContent = `${(fx.speed / 100).toFixed(1)}x`;
 
       this._syncLocatorStatusUI();
       this._syncTabs();
@@ -2254,7 +2675,7 @@
     }
 
     /**
-     * 同步模块分区标签页显示（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 3/4 预留入口）
+     * 同步模块分区标签页显示（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 2.5 氛围特效 + 阶段 3/4 预留入口）
      */
     _syncTabs() {
       const els = this._els;
@@ -2264,8 +2685,13 @@
 
       els.bgSection.classList.toggle('ghb-hidden', this._activeSection !== 'background');
       els.inputBoxSection.classList.toggle('ghb-hidden', this._activeSection !== 'inputBox');
+      els.effectsSection.classList.toggle('ghb-hidden', this._activeSection !== 'effects');
 
-      if (this._activeSection === 'background' || this._activeSection === 'inputBox') {
+      if (
+        this._activeSection === 'background' ||
+        this._activeSection === 'inputBox' ||
+        this._activeSection === 'effects'
+      ) {
         els.placeholderSection.classList.add('ghb-hidden');
         return;
       }
@@ -2298,20 +2724,31 @@
 
     open() {
       if (!this._shadow) return;
+      const justMounted = this._ensureDrawerMounted();
       this._isOpen = true;
-      this._els.drawer.classList.add('ghb-open');
+      this._syncFabUI();
+
+      if (!this._els.drawer) return;
       this._els.drawer.setAttribute('aria-hidden', 'false');
-      this._els.fab.classList.add('ghb-fab-open');
-      this._els.fab.setAttribute('aria-expanded', 'true');
+      if (justMounted) {
+        // 首次懒加载构建完成后延迟一帧触发入场过渡，确保动画丝滑不跳变
+        requestAnimationFrame(() => {
+          if (this._isOpen && this._els.drawer) {
+            this._els.drawer.classList.add('ghb-open');
+          }
+        });
+      } else {
+        this._els.drawer.classList.add('ghb-open');
+      }
     }
 
     close() {
       if (!this._shadow) return;
       this._isOpen = false;
+      this._syncFabUI();
+      if (!this._drawerMounted || !this._els.drawer) return;
       this._els.drawer.classList.remove('ghb-open');
       this._els.drawer.setAttribute('aria-hidden', 'true');
-      this._els.fab.classList.remove('ghb-fab-open');
-      this._els.fab.setAttribute('aria-expanded', 'false');
     }
 
     toggle() {
