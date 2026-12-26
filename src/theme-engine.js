@@ -22,6 +22,8 @@
       this._inputCardEl = null;
       this._interactionState = 'idle';
       this._lastBgImageUrl = '';
+      this._cachedWallpaperUrl = '';
+      this._autoLoadingWallpaper = false;
       this._fadeInRafId = null;
       this._themeObserver = null;
       this._mediaQuery = null;
@@ -242,32 +244,193 @@
     }
 
     /**
-     * 异步淡入注入独立加载的壁纸 DataURL（用于首屏轻量启动后平滑淡入渲染）
+     * 异步淡入注入独立加载的壁纸 DataURL（用于首屏轻量启动后平滑淡入渲染，同时支持柔光壁纸与高清浮卡）
      * @param {string} dataUrl
      */
     setWallpaper(dataUrl) {
       const safeUrl = typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : '';
+      this._cachedWallpaperUrl = safeUrl;
       this._currentConfig.background.imageDataUrl = safeUrl;
       this._currentConfig.background.hasWallpaper = Boolean(safeUrl);
 
       const root = document.documentElement;
       if (!root || !this._currentConfig.enabled) return;
-      if (this._currentConfig.background.mode === 'image') {
+      const mode = this._currentConfig.background.mode;
+      if (mode === 'image' || mode === 'floating_cards') {
         this._applyBackground(root, this._currentConfig.background);
       }
     }
 
     /**
-     * 应用背景三模式（native / solid[pure|gradient] / image）
+     * 兜底按需异步从独立存储 ghb_wallpaper 加载壁纸（确保高清浮卡模式刷新首屏也能无缝复用已存壁纸）
+     */
+    _ensureWallpaperAsync() {
+      if (this._autoLoadingWallpaper) return;
+      const Storage = GHB.Storage;
+      if (!Storage || typeof Storage.loadWallpaper !== 'function') return;
+
+      this._autoLoadingWallpaper = true;
+      Storage.loadWallpaper()
+        .then((wp) => {
+          const dataUrl = wp && typeof wp.dataUrl === 'string' ? wp.dataUrl : '';
+          if (dataUrl) {
+            this.setWallpaper(dataUrl);
+          } else {
+            this._cachedWallpaperUrl = '';
+            this._currentConfig.background.hasWallpaper = false;
+          }
+        })
+        .catch((err) => {
+          console.warn('[GHB ThemeEngine] 自动读取壁纸失败:', err);
+        })
+        .finally(() => {
+          this._autoLoadingWallpaper = false;
+        });
+    }
+
+    /**
+     * 将壁纸 DataURL 平滑淡入到全视口背景图节点（跨柔光壁纸与高清浮卡共用，避免重复解码大图）
+     * @param {HTMLElement} root
+     * @param {string} imageUrl
+     */
+    _applyWallpaperImageLayer(root, imageUrl) {
+      if (imageUrl) {
+        if (this._lastBgImageUrl !== imageUrl) {
+          this._lastBgImageUrl = imageUrl;
+          root.classList.remove('ghb-bg-image-ready');
+          root.style.setProperty('--ghb-bg-image', `url("${imageUrl}")`);
+          if (this._fadeInRafId !== null) {
+            cancelAnimationFrame(this._fadeInRafId);
+          }
+          this._fadeInRafId = requestAnimationFrame(() => {
+            this._fadeInRafId = null;
+            if (
+              (root.classList.contains('ghb-bg-mode-image') ||
+                root.classList.contains('ghb-bg-mode-floating')) &&
+              this._lastBgImageUrl
+            ) {
+              root.classList.add('ghb-bg-image-ready');
+            }
+          });
+        } else if (!root.classList.contains('ghb-bg-image-ready')) {
+          root.classList.add('ghb-bg-image-ready');
+        }
+      } else {
+        if (this._lastBgImageUrl) {
+          this._lastBgImageUrl = '';
+          root.style.setProperty('--ghb-bg-image', 'none');
+        }
+        root.classList.remove('ghb-bg-image-ready');
+      }
+    }
+
+    /**
+     * 计算并注入高清浮卡模式的对话卡片护眼底色、用户气泡微色调、磨砂模糊与高对比文字变量
+     * @param {HTMLElement} root
+     * @param {typeof Config.DEFAULT_CONFIG.background} bg
+     */
+    _applyFloatingCards(root, bg) {
+      const cardHex = Config.normalizeHex(bg.cardBgColor, '#FAF7F2');
+      const isDarkCard = Config.isDarkHex(cardHex);
+      const [r, g, b] = Config.hexToRgb(cardHex, '#FAF7F2');
+      const cardAlpha = Number((bg.cardOpacity / 100).toFixed(3));
+      const userCardAlpha = Math.min(0.98, Number((cardAlpha + 0.02).toFixed(3)));
+
+      // 为用户提问气泡生成与 Gemini 卡片视觉统一、又一眼可区分的柔和微色调
+      let userMixTarget = isDarkCard ? '#323C58' : '#DCE7F8';
+      let userMixRatio = isDarkCard ? 0.52 : 0.34;
+      if (cardHex === '#EDF5EF') {
+        userMixTarget = '#D1E9DF';
+        userMixRatio = 0.44;
+      } else if (cardHex === '#F4F1FA') {
+        userMixTarget = '#DFD6F7';
+        userMixRatio = 0.42;
+      }
+      const userCardHex = Config.mixHex(cardHex, userMixTarget, userMixRatio);
+      const [ur, ug, ub] = Config.hexToRgb(userCardHex, userMixTarget);
+
+      const cardBlurCss =
+        bg.cardBlurPx > 0 ? `blur(${bg.cardBlurPx}px) saturate(132%)` : 'none';
+      const widthPreset = (Config.FLOATING_CARD_WIDTHS || []).find(
+        (item) => item.id === bg.cardWidth
+      );
+      const cardMaxWidthPx = widthPreset ? widthPreset.maxWidthPx : 760;
+
+      root.setAttribute('data-ghb-card-tone', isDarkCard ? 'dark' : 'light');
+      root.setAttribute('data-ghb-card-border', bg.cardBorderStyle || 'starlight_corner');
+
+      root.style.setProperty('--ghb-card-bg', `rgba(${r}, ${g}, ${b}, ${cardAlpha})`);
+      root.style.setProperty('--ghb-user-card-bg', `rgba(${ur}, ${ug}, ${ub}, ${userCardAlpha})`);
+      root.style.setProperty('--ghb-card-blur', cardBlurCss);
+      root.style.setProperty('--ghb-card-max-width', `${cardMaxWidthPx}px`);
+
+      if (isDarkCard) {
+        root.style.setProperty('--ghb-card-text', '#EEF2F8');
+        root.style.setProperty('--ghb-card-text-muted', '#B6C1D4');
+        root.style.setProperty('--ghb-card-heading', '#F8FAFC');
+        root.style.setProperty('--ghb-card-link', '#8EB9FF');
+        root.style.setProperty('--ghb-card-code-inline-bg', 'rgba(255, 255, 255, 0.11)');
+        root.style.setProperty('--ghb-card-code-inline-text', '#E6EEFA');
+        root.style.setProperty('--ghb-card-quote-bg', 'rgba(255, 255, 255, 0.055)');
+        root.style.setProperty('--ghb-card-quote-border', 'rgba(156, 178, 230, 0.46)');
+        root.style.setProperty('--ghb-card-table-border', 'rgba(255, 255, 255, 0.14)');
+        root.style.setProperty('--ghb-card-table-head-bg', 'rgba(255, 255, 255, 0.075)');
+        root.style.setProperty(
+          '--ghb-card-shadow',
+          '0 12px 32px rgba(4, 7, 14, 0.44), 0 2px 8px rgba(4, 7, 14, 0.24)'
+        );
+        root.style.setProperty(
+          '--ghb-user-card-shadow',
+          '0 8px 24px rgba(4, 7, 14, 0.36), 0 2px 6px rgba(4, 7, 14, 0.20)'
+        );
+      } else {
+        root.style.setProperty('--ghb-card-text', '#22262E');
+        root.style.setProperty('--ghb-card-text-muted', '#596372');
+        root.style.setProperty('--ghb-card-heading', '#151820');
+        root.style.setProperty('--ghb-card-link', '#2759B8');
+        root.style.setProperty('--ghb-card-code-inline-bg', 'rgba(30, 41, 59, 0.075)');
+        root.style.setProperty('--ghb-card-code-inline-text', '#1F2937');
+        root.style.setProperty('--ghb-card-quote-bg', 'rgba(30, 41, 59, 0.04)');
+        root.style.setProperty('--ghb-card-quote-border', 'rgba(116, 134, 184, 0.44)');
+        root.style.setProperty('--ghb-card-table-border', 'rgba(30, 41, 59, 0.13)');
+        root.style.setProperty('--ghb-card-table-head-bg', 'rgba(30, 41, 59, 0.045)');
+        root.style.setProperty(
+          '--ghb-card-shadow',
+          '0 10px 30px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05)'
+        );
+        root.style.setProperty(
+          '--ghb-user-card-shadow',
+          '0 7px 22px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.045)'
+        );
+      }
+    }
+
+    /**
+     * 应用背景四模式（native / solid[pure|gradient] / image / floating_cards）
      * 支持壁纸异步加载期间的护眼底色过渡与平滑淡入，且缓存壁纸 URL 避免调节滑块时重复解析大图。
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.background} bg
      */
     _applyBackground(root, bg) {
-      const hasImage = Boolean(bg.imageDataUrl);
-      const pendingWallpaper = bg.mode === 'image' && !hasImage && Boolean(bg.hasWallpaper);
+      if (bg.imageDataUrl) {
+        this._cachedWallpaperUrl = bg.imageDataUrl;
+      } else if (!bg.hasWallpaper) {
+        this._cachedWallpaperUrl = '';
+      }
+
+      const resolvedImageUrl = bg.imageDataUrl || (bg.hasWallpaper ? this._cachedWallpaperUrl : '');
+      const hasImage = Boolean(resolvedImageUrl);
+      const pendingWallpaper =
+        (bg.mode === 'image' || bg.mode === 'floating_cards') && !hasImage && Boolean(bg.hasWallpaper);
+
+      if (pendingWallpaper) {
+        this._ensureWallpaperAsync();
+      }
+
       const effectiveMode =
-        bg.mode === 'image' && (hasImage || pendingWallpaper)
+        bg.mode === 'floating_cards'
+          ? 'floating_cards'
+          : bg.mode === 'image' && (hasImage || pendingWallpaper)
           ? 'image'
           : bg.mode === 'solid'
           ? 'solid'
@@ -282,7 +445,9 @@
 
       // 模式 1：护眼纯色 / 渐变色（全屏纯净呈现，不叠加多余白雾或遮罩层）
       if (effectiveMode === 'solid') {
-        root.classList.remove('ghb-bg-mode-image', 'ghb-bg-image-ready');
+        root.classList.remove('ghb-bg-mode-image', 'ghb-bg-mode-floating', 'ghb-bg-image-ready');
+        root.removeAttribute('data-ghb-card-tone');
+        root.removeAttribute('data-ghb-card-border');
         root.classList.add('ghb-bg-mode-solid');
         if (this._lastBgImageUrl) {
           this._lastBgImageUrl = '';
@@ -311,8 +476,40 @@
         return;
       }
 
-      // 模式 2：本地压缩壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，支持异步淡入）
-      root.classList.remove('ghb-bg-mode-solid');
+      // 模式 3：高清浮卡模式（清晰原图背景 + 悬浮护眼对话卡片）
+      if (effectiveMode === 'floating_cards') {
+        root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-image');
+        root.classList.add('ghb-bg-mode-floating');
+
+        const isDarkCard = Config.isDarkHex(bg.cardBgColor || '#FAF7F2');
+        // 无壁纸或异步加载过渡期提供柔和兜底背景色，避免刺眼闪烁
+        root.style.setProperty('--ghb-bg-color', isDarkCard ? '#141720' : '#DDE5E0');
+        root.style.setProperty('--ghb-bg-gradient', 'none');
+        root.style.setProperty('--ghb-bg-blur', `${bg.floatingBgBlurPx}px`);
+
+        // 0px 时严格不缩放，保持原图 100% 锐利；>0px 时微幅放大消除边缘模糊渗漏
+        const floatingScale =
+          bg.floatingBgBlurPx > 0
+            ? Number((1 + Math.min(0.08, bg.floatingBgBlurPx * 0.005 + 0.015)).toFixed(4))
+            : 1;
+        root.style.setProperty('--ghb-bg-scale', String(floatingScale));
+
+        // 轻柔防眩压暗（0% ~ 45%，默认 8%），且不叠加柔光壁纸的全屏雾层（surface-alpha = 0）
+        const dimAlpha = Number((bg.floatingBgDim / 100).toFixed(3));
+        root.style.setProperty('--ghb-overlay-color', `rgba(12, 16, 24, ${dimAlpha})`);
+        root.style.setProperty('--ghb-surface-alpha', '0');
+        root.style.setProperty('--ghb-header-alpha', '0.28');
+        root.setAttribute('data-ghb-bg-tone', isDarkCard ? 'dark' : 'light');
+
+        this._applyFloatingCards(root, bg);
+        this._applyWallpaperImageLayer(root, resolvedImageUrl);
+        return;
+      }
+
+      // 模式 2：本地压缩柔光壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，支持异步淡入）
+      root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-floating');
+      root.removeAttribute('data-ghb-card-tone');
+      root.removeAttribute('data-ghb-card-border');
       root.classList.add('ghb-bg-mode-image');
       root.style.setProperty('--ghb-bg-color', bg.overlayTone === 'soft' ? '#EAE6DD' : '#1E2028');
       root.style.setProperty('--ghb-bg-gradient', 'none');
@@ -340,138 +537,114 @@
       root.style.setProperty('--ghb-header-alpha', String(headerAlpha));
       root.setAttribute('data-ghb-bg-tone', bg.overlayTone === 'soft' ? 'light' : 'dark');
 
-      // 仅在壁纸内容实际变化时写入超大 DataURL 字符串，并用 rAF 触发丝滑淡入
-      if (hasImage) {
-        if (this._lastBgImageUrl !== bg.imageDataUrl) {
-          this._lastBgImageUrl = bg.imageDataUrl;
-          root.classList.remove('ghb-bg-image-ready');
-          root.style.setProperty('--ghb-bg-image', `url("${bg.imageDataUrl}")`);
-          if (this._fadeInRafId !== null) {
-            cancelAnimationFrame(this._fadeInRafId);
-          }
-          this._fadeInRafId = requestAnimationFrame(() => {
-            this._fadeInRafId = null;
-            if (root.classList.contains('ghb-bg-mode-image') && this._lastBgImageUrl) {
-              root.classList.add('ghb-bg-image-ready');
-            }
-          });
-        } else if (!root.classList.contains('ghb-bg-image-ready')) {
-          root.classList.add('ghb-bg-image-ready');
-        }
-      } else {
-        // 壁纸尚在异步读取中：保持过渡底色，等待 setWallpaper 后淡入，彻底消除白屏闪烁
-        root.classList.remove('ghb-bg-image-ready');
-      }
+      this._applyWallpaperImageLayer(root, resolvedImageUrl);
     }
 
     /**
-     * 应用左侧侧边栏外观（同时适配收起态与展开态）
+     * 应用左侧侧边栏外观（独立 100% 不透明纯色，自动高对比度适配文字与图标，覆盖收起态与展开态）
+     * 并同步刷新窄屏顶栏的高可读不透明底条与反色变量。
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.sidebar} sidebar
      * @param {typeof Config.DEFAULT_CONFIG.background} bg
      */
     _applySidebar(root, sidebar, bg) {
       if (!sidebar || sidebar.mode === 'native') {
-        this._clearSidebar(root);
+        this._clearSidebarOnly(root);
+        this._applyMobileHeader(root, sidebar, bg);
         return;
       }
 
-      const pageTheme = root.getAttribute('data-ghb-page-theme') || this._detectPageTheme();
-      const alpha = Number((sidebar.opacity / 100).toFixed(3));
+      const hex = Config.normalizeHex(sidebar.customColor, '#F6F2EA');
+      const isDarkSolid = Config.isDarkHex(hex);
 
-      root.classList.add('ghb-sidebar-active');
+      root.classList.add('ghb-sidebar-active', 'ghb-sidebar-mode-solid');
       root.classList.remove('ghb-sidebar-mode-glass', 'ghb-sidebar-mode-custom');
       root.removeAttribute('data-ghb-sidebar-contrast');
+      root.setAttribute('data-ghb-sidebar-tone', isDarkSolid ? 'dark' : 'light');
 
-      if (sidebar.mode === 'custom') {
-        root.classList.add('ghb-sidebar-mode-custom');
-        const [r, g, b] = Config.hexToRgb(sidebar.customColor, '#E4EFE7');
-        const isDarkCustom = Config.isDarkHex(sidebar.customColor);
-
-        root.style.setProperty('--ghb-sidebar-bg', `rgba(${r}, ${g}, ${b}, ${alpha})`);
-        root.style.setProperty(
-          '--ghb-sidebar-blur',
-          sidebar.opacity < 98 ? 'blur(14px) saturate(125%)' : 'none'
-        );
-        root.style.setProperty(
-          '--ghb-sidebar-border',
-          isDarkCustom ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.07)'
-        );
-        root.style.setProperty(
-          '--ghb-sidebar-hover',
-          isDarkCustom ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)'
-        );
-
-        // 仅当自定义色与当前页面明暗相反且具备足够不透明度时，自动切换侧边栏文字反差保护
-        if (sidebar.opacity >= 45) {
-          if (isDarkCustom && pageTheme === 'light') {
-            root.setAttribute('data-ghb-sidebar-contrast', 'light-text');
-          } else if (!isDarkCustom && pageTheme === 'dark') {
-            root.setAttribute('data-ghb-sidebar-contrast', 'dark-text');
-          }
-        }
-        return;
-      }
-
-      // mode === 'glass'（默认：半透明毛玻璃，透出底层壁纸或纯色/渐变背景）
-      root.classList.add('ghb-sidebar-mode-glass');
-
-      let baseR;
-      let baseG;
-      let baseB;
-      let isDarkSurface;
-
-      if (bg && bg.mode === 'solid') {
-        // 纯色/渐变模式下，基于当前护眼底色柔和微调生成同色系毛玻璃，避免叠加纯白块
-        const refHex = bg.solidType === 'gradient' ? bg.gradientStart : bg.solidColor;
-        const [sr, sg, sb] = Config.hexToRgb(refHex, '#DCE8DF');
-        isDarkSurface = Config.isDarkHex(refHex);
-
-        if (isDarkSurface) {
-          // 深色底向微亮柔炭混合，形成清透层次
-          baseR = Math.round(sr * 0.78 + 255 * 0.06);
-          baseG = Math.round(sg * 0.78 + 255 * 0.06);
-          baseB = Math.round(sb * 0.78 + 255 * 0.08);
-        } else {
-          // 浅色护眼底向微暖柔白轻混合，保留护眼色韵味同时有毛玻璃层次
-          baseR = Math.round(sr * 0.72 + 255 * 0.28);
-          baseG = Math.round(sg * 0.72 + 255 * 0.28);
-          baseB = Math.round(sb * 0.72 + 255 * 0.28);
-        }
-      } else {
-        isDarkSurface = pageTheme === 'dark';
-        baseR = isDarkSurface ? 24 : 255;
-        baseG = isDarkSurface ? 27 : 255;
-        baseB = isDarkSurface ? 35 : 255;
-      }
-
-      root.style.setProperty('--ghb-sidebar-bg', `rgba(${baseR}, ${baseG}, ${baseB}, ${alpha})`);
-      root.style.setProperty('--ghb-sidebar-blur', 'blur(18px) saturate(140%)');
+      root.style.setProperty('--ghb-sidebar-bg', hex);
+      root.style.setProperty('--ghb-sidebar-blur', 'none');
       root.style.setProperty(
         '--ghb-sidebar-border',
-        isDarkSurface ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.06)'
+        isDarkSolid ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.09)'
       );
       root.style.setProperty(
         '--ghb-sidebar-hover',
-        isDarkSurface ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.055)'
+        isDarkSolid ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.065)'
+      );
+      root.style.setProperty('--ghb-sidebar-text', isDarkSolid ? '#ECEFF4' : '#1F242D');
+      root.style.setProperty('--ghb-sidebar-text-muted', isDarkSolid ? '#B6C0D2' : '#525B6B');
+      root.style.setProperty('--ghb-sidebar-icon', isDarkSolid ? '#E5E9F0' : '#262D38');
+
+      this._applyMobileHeader(root, sidebar, bg);
+    }
+
+    /**
+     * 计算并注入窄屏顶部导航栏高可读底色条与文字/图标高对比反色变量（不影响宽屏右上角悬浮胶囊）
+     * @param {HTMLElement} root
+     * @param {typeof Config.DEFAULT_CONFIG.sidebar} sidebar
+     * @param {typeof Config.DEFAULT_CONFIG.background} bg
+     */
+    _applyMobileHeader(root, sidebar, bg) {
+      const pageTheme = root.getAttribute('data-ghb-page-theme') || this._detectPageTheme();
+      let headerHex = pageTheme === 'dark' ? '#1B1E26' : '#F6F2EA';
+
+      if (sidebar && sidebar.mode === 'solid') {
+        headerHex = Config.normalizeHex(sidebar.customColor, '#F6F2EA');
+      } else if (bg && bg.mode === 'floating_cards') {
+        headerHex = Config.normalizeHex(bg.cardBgColor, '#FAF7F2');
+      } else if (bg && bg.mode === 'solid') {
+        headerHex = Config.normalizeHex(
+          bg.solidType === 'gradient' ? bg.gradientStart : bg.solidColor,
+          headerHex
+        );
+      }
+
+      const [r, g, b] = Config.hexToRgb(headerHex, '#F6F2EA');
+      const isDarkHeader = Config.isDarkHex(headerHex);
+
+      root.setAttribute('data-ghb-mobile-header-tone', isDarkHeader ? 'dark' : 'light');
+      root.style.setProperty('--ghb-mobile-header-bg', `rgba(${r}, ${g}, ${b}, 0.96)`);
+      root.style.setProperty(
+        '--ghb-mobile-header-border',
+        isDarkHeader ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.09)'
+      );
+      root.style.setProperty('--ghb-mobile-header-text', isDarkHeader ? '#ECEFF4' : '#1F242D');
+      root.style.setProperty('--ghb-mobile-header-icon', isDarkHeader ? '#E5E9F0' : '#262D38');
+      root.style.setProperty(
+        '--ghb-mobile-header-hover',
+        isDarkHeader ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.065)'
       );
     }
 
     /**
-     * 清除侧边栏自定义样式，恢复 Gemini 原生默认侧边栏
+     * 仅清除侧边栏自定义样式，恢复 Gemini 原生侧边栏（保留窄屏顶栏兜底逻辑）
      * @param {HTMLElement} root
      */
-    _clearSidebar(root) {
+    _clearSidebarOnly(root) {
       root.classList.remove(
         'ghb-sidebar-active',
+        'ghb-sidebar-mode-solid',
         'ghb-sidebar-mode-glass',
         'ghb-sidebar-mode-custom'
       );
       root.removeAttribute('data-ghb-sidebar-contrast');
+      root.removeAttribute('data-ghb-sidebar-tone');
       root.style.setProperty('--ghb-sidebar-bg', 'transparent');
       root.style.setProperty('--ghb-sidebar-blur', 'none');
       root.style.setProperty('--ghb-sidebar-border', 'transparent');
       root.style.setProperty('--ghb-sidebar-hover', 'rgba(0, 0, 0, 0.05)');
+    }
+
+    /**
+     * 清除侧边栏与窄屏顶栏全部自定义样式（扩展总开关关闭时调用）
+     * @param {HTMLElement} root
+     */
+    _clearSidebar(root) {
+      this._clearSidebarOnly(root);
+      root.removeAttribute('data-ghb-mobile-header-tone');
+      root.style.setProperty('--ghb-mobile-header-bg', 'transparent');
+      root.style.setProperty('--ghb-mobile-header-border', 'transparent');
     }
 
     /**
@@ -560,9 +733,12 @@
         'ghb-bg-active',
         'ghb-bg-mode-solid',
         'ghb-bg-mode-image',
+        'ghb-bg-mode-floating',
         'ghb-bg-image-ready'
       );
       root.removeAttribute('data-ghb-bg-tone');
+      root.removeAttribute('data-ghb-card-tone');
+      root.removeAttribute('data-ghb-card-border');
       root.style.setProperty('--ghb-bg-color', 'transparent');
       root.style.setProperty('--ghb-bg-gradient', 'none');
       root.style.setProperty('--ghb-bg-image', 'none');

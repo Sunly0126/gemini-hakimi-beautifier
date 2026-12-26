@@ -518,6 +518,17 @@
         grid-template-columns: repeat(2, 1fr);
       }
 
+      .ghb-segmented.ghb-segmented-4 {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+      }
+
+      .ghb-segmented.ghb-segmented-4 .ghb-seg-btn {
+        font-size: 11.5px;
+        padding: 6px 2px;
+        white-space: nowrap;
+      }
+
       .ghb-seg-btn {
         border: none;
         border-radius: 7px;
@@ -1046,6 +1057,40 @@
         `
       ).join('');
 
+      const floatingCardPresetsHtml = Config.FLOATING_CARD_PRESETS.map(
+        (preset) => `
+          <button
+            type="button"
+            class="ghb-preset-btn"
+            data-ghb-card-preset="${preset.hex}"
+            title="${preset.desc}"
+          >
+            <span class="ghb-swatch" style="background:${preset.hex};"></span>
+            <span class="ghb-preset-info">
+              <span class="ghb-preset-name">${preset.name}</span>
+              <span class="ghb-preset-hex">${preset.hex}</span>
+            </span>
+          </button>
+        `
+      ).join('');
+
+      const cardBorderStylesHtml = Config.CARD_BORDER_STYLES.map(
+        (item) => `
+          <button
+            type="button"
+            class="ghb-preset-btn"
+            data-ghb-card-border="${item.id}"
+            title="${item.desc}"
+          >
+            <span class="ghb-swatch" style="background:${item.preview};"></span>
+            <span class="ghb-preset-info">
+              <span class="ghb-preset-name">${item.name}</span>
+              <span class="ghb-preset-hex">${item.id === 'starlight_corner' ? '默认 · ✦' : item.id}</span>
+            </span>
+          </button>
+        `
+      ).join('');
+
       const sidebarPresetsHtml = Config.SIDEBAR_PRESETS.map(
         (preset) => `
           <button
@@ -1186,19 +1231,20 @@
                 </div>
               </div>
 
-              <!-- 背景三模式卡片 -->
+              <!-- 背景四模式卡片 -->
               <div class="ghb-card">
                 <div class="ghb-card-head">
                   <div>
                     <div class="ghb-card-title">页面背景系统</div>
-                    <div class="ghb-card-desc">支持原生、护眼纯色/渐变与本地压缩壁纸</div>
+                    <div class="ghb-card-desc">支持原生、护眼纯色/渐变、柔光壁纸与高清浮卡</div>
                   </div>
                 </div>
 
-                <div class="ghb-segmented" role="tablist" aria-label="背景模式">
+                <div class="ghb-segmented ghb-segmented-4" role="tablist" aria-label="背景模式">
                   <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="native">原生</button>
-                  <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="solid">自定义纯色</button>
-                  <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="image">本地壁纸</button>
+                  <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="solid">纯色</button>
+                  <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="image">柔光壁纸</button>
+                  <button type="button" class="ghb-seg-btn" data-ghb-bg-mode="floating_cards">高清浮卡</button>
                 </div>
 
                 <!-- 模式 A：原生 -->
@@ -1295,26 +1341,27 @@
                   </div>
                 </div>
 
-                <!-- 模式 C：本地壁纸 -->
-                <div id="ghb-panel-image" style="display:flex;flex-direction:column;gap:11px;">
-                  <div class="ghb-upload-box">
-                    <div class="ghb-preview-wrap">
-                      <img id="ghb-wallpaper-preview" class="ghb-preview-img ghb-hidden" alt="当前壁纸预览" />
-                      <div id="ghb-wallpaper-empty" class="ghb-preview-empty">
-                        尚未选择本地壁纸<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB）
-                      </div>
-                    </div>
-
-                    <div id="ghb-wallpaper-meta" class="ghb-meta-text ghb-hidden"></div>
-                    <div id="ghb-upload-status" class="ghb-notice ghb-hidden"></div>
-
-                    <input type="file" id="ghb-wallpaper-file" accept="image/*" class="ghb-hidden" />
-                    <div class="ghb-btn-row">
-                      <button type="button" class="ghb-btn ghb-btn-primary" id="ghb-upload-btn">上传本地壁纸</button>
-                      <button type="button" class="ghb-btn ghb-btn-danger" id="ghb-clear-wallpaper-btn">一键清除</button>
+                <!-- 柔光壁纸与高清浮卡共用本地壁纸上传区 -->
+                <div id="ghb-panel-wallpaper-shared" class="ghb-upload-box">
+                  <div class="ghb-preview-wrap">
+                    <img id="ghb-wallpaper-preview" class="ghb-preview-img ghb-hidden" alt="当前壁纸预览" />
+                    <div id="ghb-wallpaper-empty" class="ghb-preview-empty">
+                      尚未选择本地背景图<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB），柔光壁纸与高清浮卡共用
                     </div>
                   </div>
 
+                  <div id="ghb-wallpaper-meta" class="ghb-meta-text ghb-hidden"></div>
+                  <div id="ghb-upload-status" class="ghb-notice ghb-hidden"></div>
+
+                  <input type="file" id="ghb-wallpaper-file" accept="image/*" class="ghb-hidden" />
+                  <div class="ghb-btn-row">
+                    <button type="button" class="ghb-btn ghb-btn-primary" id="ghb-upload-btn">上传背景图</button>
+                    <button type="button" class="ghb-btn ghb-btn-danger" id="ghb-clear-wallpaper-btn">清除</button>
+                  </div>
+                </div>
+
+                <!-- 模式 C：柔光壁纸 -->
+                <div id="ghb-panel-image" style="display:flex;flex-direction:column;gap:11px;">
                   <div class="ghb-field">
                     <div class="ghb-field-row">
                       <label class="ghb-label" for="ghb-bg-blur">背景模糊度</label>
@@ -1371,20 +1418,111 @@
                     <div class="ghb-card-desc">全视口柔光过渡，保护顶栏、文字、弹窗与代码块可读性</div>
                   </div>
                 </div>
+
+                <!-- 模式 D：高清浮卡（清晰原图背景 + 悬浮护眼对话卡片） -->
+                <div id="ghb-panel-floating" style="display:flex;flex-direction:column;gap:11px;">
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <label class="ghb-label" for="ghb-floating-bg-blur">背景清晰模糊度</label>
+                      <span class="ghb-value" id="ghb-floating-bg-blur-val">0px</span>
+                    </div>
+                    <input
+                      class="ghb-range"
+                      id="ghb-floating-bg-blur"
+                      type="range"
+                      min="${Config.LIMITS.floatingBgBlurPx.min}"
+                      max="${Config.LIMITS.floatingBgBlurPx.max}"
+                      step="1"
+                    />
+                  </div>
+
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <label class="ghb-label" for="ghb-floating-bg-dim">轻柔防眩压暗</label>
+                      <span class="ghb-value" id="ghb-floating-bg-dim-val">8%</span>
+                    </div>
+                    <input
+                      class="ghb-range"
+                      id="ghb-floating-bg-dim"
+                      type="range"
+                      min="${Config.LIMITS.floatingBgDim.min}"
+                      max="${Config.LIMITS.floatingBgDim.max}"
+                      step="1"
+                    />
+                  </div>
+
+                  <div class="ghb-divider"></div>
+
+                  <div class="ghb-field">
+                    <span class="ghb-label">对话卡片护眼底色</span>
+                    <div class="ghb-presets">${floatingCardPresetsHtml}</div>
+                  </div>
+
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <span class="ghb-label">卡片宽度</span>
+                      <span class="ghb-value" id="ghb-card-width-val">760px</span>
+                    </div>
+                    <div class="ghb-segmented" role="tablist" aria-label="对话卡片宽度">
+                      <button type="button" class="ghb-seg-btn" data-ghb-card-width="compact">紧凑 660</button>
+                      <button type="button" class="ghb-seg-btn" data-ghb-card-width="medium">适中 760</button>
+                      <button type="button" class="ghb-seg-btn" data-ghb-card-width="wide">宽松 880</button>
+                    </div>
+                  </div>
+
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <label class="ghb-label" for="ghb-card-opacity">卡片不透明度</label>
+                      <span class="ghb-value" id="ghb-card-opacity-val">88%</span>
+                    </div>
+                    <input
+                      class="ghb-range"
+                      id="ghb-card-opacity"
+                      type="range"
+                      min="${Config.LIMITS.cardOpacity.min}"
+                      max="${Config.LIMITS.cardOpacity.max}"
+                      step="1"
+                    />
+                  </div>
+
+                  <div class="ghb-field">
+                    <div class="ghb-field-row">
+                      <label class="ghb-label" for="ghb-card-blur">卡片毛玻璃模糊度</label>
+                      <span class="ghb-value" id="ghb-card-blur-val">12px</span>
+                    </div>
+                    <input
+                      class="ghb-range"
+                      id="ghb-card-blur"
+                      type="range"
+                      min="${Config.LIMITS.cardBlurPx.min}"
+                      max="${Config.LIMITS.cardBlurPx.max}"
+                      step="1"
+                    />
+                  </div>
+
+                  <div class="ghb-divider"></div>
+
+                  <div class="ghb-field">
+                    <span class="ghb-label">对话卡片边框小设计</span>
+                    <div class="ghb-presets">${cardBorderStylesHtml}</div>
+                  </div>
+                  <div class="ghb-notice" id="ghb-card-border-desc">
+                    柔和淡紫蓝 1px 细描边，右上角与左下角点缀极小半透明四角星（✦）微光
+                  </div>
+                </div>
               </div>
 
-              <!-- 侧边栏外观卡片（同时适配收起态与展开态） -->
+              <!-- 侧边栏外观卡片（100% 不透明独立纯色，自动高对比适配收起态与展开态，窄屏顶栏同色联动） -->
               <div class="ghb-card">
                 <div class="ghb-card-head">
                   <div>
                     <div class="ghb-card-title">侧边栏外观</div>
-                    <div class="ghb-card-desc">同时适配左侧收起图标条与展开导航抽屉</div>
+                    <div class="ghb-card-desc">独立不透明纯色遮挡壁纸，自动反转文字图标对比度</div>
                   </div>
                 </div>
 
-                <div class="ghb-segmented" role="tablist" aria-label="侧边栏外观模式">
-                  <button type="button" class="ghb-seg-btn" data-ghb-sidebar-mode="glass">半透明毛玻璃</button>
-                  <button type="button" class="ghb-seg-btn" data-ghb-sidebar-mode="custom">自定义颜色</button>
+                <div class="ghb-segmented ghb-segmented-2" role="tablist" aria-label="侧边栏外观模式">
+                  <button type="button" class="ghb-seg-btn" data-ghb-sidebar-mode="solid">独立纯色</button>
                   <button type="button" class="ghb-seg-btn" data-ghb-sidebar-mode="native">原生默认</button>
                 </div>
 
@@ -1394,7 +1532,7 @@
 
                 <div id="ghb-sidebar-custom-panel" style="display:flex;flex-direction:column;gap:11px;">
                   <div class="ghb-field">
-                    <span class="ghb-label">侧边栏护眼快捷色块</span>
+                    <span class="ghb-label">护眼纯色预设（自动浅/深反色）</span>
                     <div class="ghb-presets">${sidebarPresetsHtml}</div>
                   </div>
 
@@ -1407,27 +1545,12 @@
                         class="ghb-hex-input"
                         id="ghb-sidebar-hex"
                         maxlength="7"
-                        placeholder="#E4EFE7"
+                        placeholder="#F6F2EA"
                         spellcheck="false"
                         aria-label="侧边栏 Hex 颜色输入"
                       />
                     </div>
                   </div>
-                </div>
-
-                <div class="ghb-field" id="ghb-sidebar-opacity-wrap">
-                  <div class="ghb-field-row">
-                    <label class="ghb-label" for="ghb-sidebar-opacity">侧边栏不透明度</label>
-                    <span class="ghb-value" id="ghb-sidebar-opacity-val">68%</span>
-                  </div>
-                  <input
-                    class="ghb-range"
-                    id="ghb-sidebar-opacity"
-                    type="range"
-                    min="${Config.LIMITS.sidebarOpacity.min}"
-                    max="${Config.LIMITS.sidebarOpacity.max}"
-                    step="1"
-                  />
                 </div>
               </div>
             </section>
@@ -1672,7 +1795,22 @@
         bgModeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-bg-mode]')),
         panelNative: q('#ghb-panel-native'),
         panelSolid: q('#ghb-panel-solid'),
+        panelWallpaperShared: q('#ghb-panel-wallpaper-shared'),
         panelImage: q('#ghb-panel-image'),
+        panelFloating: q('#ghb-panel-floating'),
+        floatingBgBlur: q('#ghb-floating-bg-blur'),
+        floatingBgBlurVal: q('#ghb-floating-bg-blur-val'),
+        floatingBgDim: q('#ghb-floating-bg-dim'),
+        floatingBgDimVal: q('#ghb-floating-bg-dim-val'),
+        cardPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-card-preset]')),
+        cardWidthBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-card-width]')),
+        cardWidthVal: q('#ghb-card-width-val'),
+        cardOpacity: q('#ghb-card-opacity'),
+        cardOpacityVal: q('#ghb-card-opacity-val'),
+        cardBlur: q('#ghb-card-blur'),
+        cardBlurVal: q('#ghb-card-blur-val'),
+        cardBorderBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-card-border]')),
+        cardBorderDesc: q('#ghb-card-border-desc'),
         solidTypeBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-solid-type]')),
         solidPurePanel: q('#ghb-solid-pure-panel'),
         solidGradientPanel: q('#ghb-solid-gradient-panel'),
@@ -1707,9 +1845,6 @@
         sidebarPresetBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-sidebar-preset]')),
         sidebarColor: q('#ghb-sidebar-color'),
         sidebarHex: q('#ghb-sidebar-hex'),
-        sidebarOpacityWrap: q('#ghb-sidebar-opacity-wrap'),
-        sidebarOpacity: q('#ghb-sidebar-opacity'),
-        sidebarOpacityVal: q('#ghb-sidebar-opacity-val'),
         inputStyleBtns: Array.from(drawerEl.querySelectorAll('[data-ghb-input-style]')),
         inputStyleDesc: q('#ghb-input-style-desc'),
         borderColorCard: q('#ghb-border-color-card'),
@@ -1806,13 +1941,21 @@
         }, true);
       });
 
-      // 背景三模式切换
+      // 背景四模式切换（native / solid / image / floating_cards）
       els.bgModeBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           const mode = btn.getAttribute('data-ghb-bg-mode');
           this._commitUpdate((draft) => {
             draft.background.mode = mode;
           }, true);
+          if (
+            (mode === 'image' || mode === 'floating_cards') &&
+            this._config.background.hasWallpaper &&
+            !this._config.background.imageDataUrl &&
+            this._onNeedWallpaper
+          ) {
+            Promise.resolve(this._onNeedWallpaper()).catch(() => {});
+          }
         });
       });
 
@@ -1962,7 +2105,69 @@
         }, false);
       });
 
-      // 侧边栏外观三模式切换（glass / custom / native）
+      // 高清浮卡：背景清晰模糊度（0~12px）
+      els.floatingBgBlur.addEventListener('input', () => {
+        const val = Number(els.floatingBgBlur.value);
+        this._commitUpdate((draft) => {
+          draft.background.floatingBgBlurPx = val;
+        }, false);
+      });
+
+      // 高清浮卡：轻柔防眩压暗（0~45%）
+      els.floatingBgDim.addEventListener('input', () => {
+        const val = Number(els.floatingBgDim.value);
+        this._commitUpdate((draft) => {
+          draft.background.floatingBgDim = val;
+        }, false);
+      });
+
+      // 高清浮卡：4 套卡片护眼底色预设
+      els.cardPresetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const hex = btn.getAttribute('data-ghb-card-preset');
+          this._commitUpdate((draft) => {
+            draft.background.cardBgColor = hex;
+          }, true);
+        });
+      });
+
+      // 高清浮卡：卡片宽度三档切换（compact / medium / wide）
+      els.cardWidthBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const widthId = btn.getAttribute('data-ghb-card-width');
+          this._commitUpdate((draft) => {
+            draft.background.cardWidth = widthId;
+          }, true);
+        });
+      });
+
+      // 高清浮卡：卡片不透明度（70~98%）
+      els.cardOpacity.addEventListener('input', () => {
+        const val = Number(els.cardOpacity.value);
+        this._commitUpdate((draft) => {
+          draft.background.cardOpacity = val;
+        }, false);
+      });
+
+      // 高清浮卡：卡片毛玻璃模糊度（0~20px）
+      els.cardBlur.addEventListener('input', () => {
+        const val = Number(els.cardBlur.value);
+        this._commitUpdate((draft) => {
+          draft.background.cardBlurPx = val;
+        }, false);
+      });
+
+      // 高清浮卡：4 种对话卡片边框小设计
+      els.cardBorderBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const borderStyle = btn.getAttribute('data-ghb-card-border');
+          this._commitUpdate((draft) => {
+            draft.background.cardBorderStyle = borderStyle;
+          }, true);
+        });
+      });
+
+      // 侧边栏外观两模式切换（solid 独立纯色 / native 原生默认）
       els.sidebarModeBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           const mode = btn.getAttribute('data-ghb-sidebar-mode');
@@ -1972,12 +2177,12 @@
         });
       });
 
-      // 侧边栏 4 套护眼快捷色块
+      // 侧边栏 6 套护眼纯色预设
       els.sidebarPresetBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           const hex = btn.getAttribute('data-ghb-sidebar-preset');
           this._commitUpdate((draft) => {
-            draft.sidebar.mode = 'custom';
+            draft.sidebar.mode = 'solid';
             draft.sidebar.customColor = hex;
           }, true);
         });
@@ -1989,18 +2194,10 @@
         els.sidebarHex,
         () => this._config.sidebar.customColor,
         (draft, hex) => {
-          draft.sidebar.mode = 'custom';
+          draft.sidebar.mode = 'solid';
           draft.sidebar.customColor = hex;
         }
       );
-
-      // 侧边栏不透明度滑块（10% ~ 100%）
-      els.sidebarOpacity.addEventListener('input', () => {
-        const val = Number(els.sidebarOpacity.value);
-        this._commitUpdate((draft) => {
-          draft.sidebar.opacity = val;
-        }, false);
-      });
 
       // 输入框美化：5 种边框风格切换
       els.inputStyleBtns.forEach((btn) => {
@@ -2331,14 +2528,17 @@
         }
 
         this._commitUpdate((draft) => {
-          draft.background.mode = 'image';
+          // 若当前已在「高清浮卡」模式，上传后保持高清浮卡；否则切至柔光壁纸模式
+          if (draft.background.mode !== 'floating_cards') {
+            draft.background.mode = 'image';
+          }
           draft.background.imageDataUrl = compressed.dataUrl;
           draft.background.hasWallpaper = true;
           draft.background.imageMeta = meta;
         }, true);
         this._setUploadMessage(
           'ok',
-          `壁纸已保存（${compressed.width}×${compressed.height} · WebP ${Config.formatBytes(compressed.sizeBytes)}）`
+          `背景图已保存（${compressed.width}×${compressed.height} · WebP ${Config.formatBytes(compressed.sizeBytes)}）`
         );
       } catch (err) {
         const message = err && err.message ? err.message : '壁纸处理失败，请重试';
@@ -2348,7 +2548,7 @@
         if (this._els.uploadBtn) {
           this._els.uploadBtn.disabled = false;
           const hasWp = Boolean(this._config.background.hasWallpaper || this._config.background.imageDataUrl);
-          this._els.uploadBtn.textContent = hasWp ? '更换本地壁纸' : '上传本地壁纸';
+          this._els.uploadBtn.textContent = hasWp ? '更换背景图' : '上传背景图';
         }
       }
     }
@@ -2461,14 +2661,17 @@
       els.eyeCareWarmthWrap.classList.toggle('ghb-field-disabled', !eye.enabled);
       els.softCodeToggle.checked = Boolean(eye.softenCodeBlock);
 
-      // 背景三模式
+      // 背景四模式
       els.bgModeBtns.forEach((btn) => {
         btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-bg-mode') === bg.mode);
       });
 
+      const usesWallpaper = bg.mode === 'image' || bg.mode === 'floating_cards';
       els.panelNative.classList.toggle('ghb-hidden', bg.mode !== 'native');
       els.panelSolid.classList.toggle('ghb-hidden', bg.mode !== 'solid');
+      els.panelWallpaperShared.classList.toggle('ghb-hidden', !usesWallpaper);
       els.panelImage.classList.toggle('ghb-hidden', bg.mode !== 'image');
+      els.panelFloating.classList.toggle('ghb-hidden', bg.mode !== 'floating_cards');
 
       // 纯色子模式（纯纯色 / 渐变色）
       els.solidTypeBtns.forEach((btn) => {
@@ -2532,18 +2735,18 @@
         els.wallpaperPreview.removeAttribute('src');
         els.wallpaperPreview.classList.add('ghb-hidden');
         els.wallpaperEmpty.innerHTML = hasSavedWp
-          ? '正在异步读取已保存的本地壁纸…'
-          : '尚未选择本地壁纸<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB）';
+          ? '正在异步读取已保存的本地背景图…'
+          : '尚未选择本地背景图<br/>自动缩放至 ≤1920px 并压为高清 WebP（约 350KB），柔光壁纸与高清浮卡共用';
         els.wallpaperEmpty.classList.remove('ghb-hidden');
         els.wallpaperMeta.classList.add('ghb-hidden');
       }
 
       if (!this._isCompressing) {
-        els.uploadBtn.textContent = hasSavedWp ? '更换本地壁纸' : '上传本地壁纸';
+        els.uploadBtn.textContent = hasSavedWp ? '更换背景图' : '上传背景图';
       }
       els.clearWallpaperBtn.disabled = !hasSavedWp || this._isCompressing;
 
-      // 模糊度、遮罩与主内容区背景通透度（壁纸模式）
+      // 模糊度、遮罩与主内容区背景通透度（柔光壁纸模式）
       els.bgBlur.value = String(bg.blurPx);
       els.bgBlurVal.textContent = `${bg.blurPx}px`;
 
@@ -2557,14 +2760,50 @@
       els.contentTransparency.value = String(bg.contentTransparency);
       els.contentTransparencyVal.textContent = `${bg.contentTransparency}%`;
 
-      // 侧边栏外观同步
+      // 高清浮卡模式参数同步
+      els.floatingBgBlur.value = String(bg.floatingBgBlurPx);
+      els.floatingBgBlurVal.textContent = `${bg.floatingBgBlurPx}px`;
+
+      els.floatingBgDim.value = String(bg.floatingBgDim);
+      els.floatingBgDimVal.textContent = `${bg.floatingBgDim}%`;
+
+      els.cardPresetBtns.forEach((btn) => {
+        const hex = btn.getAttribute('data-ghb-card-preset');
+        btn.classList.toggle('ghb-active', hex.toUpperCase() === bg.cardBgColor.toUpperCase());
+      });
+
+      els.cardWidthBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-card-width') === bg.cardWidth);
+      });
+      const widthMeta = (Config.FLOATING_CARD_WIDTHS || []).find((item) => item.id === bg.cardWidth);
+      if (els.cardWidthVal) {
+        els.cardWidthVal.textContent = `${widthMeta ? widthMeta.maxWidthPx : 760}px`;
+      }
+
+      els.cardOpacity.value = String(bg.cardOpacity);
+      els.cardOpacityVal.textContent = `${bg.cardOpacity}%`;
+
+      els.cardBlur.value = String(bg.cardBlurPx);
+      els.cardBlurVal.textContent = `${bg.cardBlurPx}px`;
+
+      els.cardBorderBtns.forEach((btn) => {
+        btn.classList.toggle(
+          'ghb-active',
+          btn.getAttribute('data-ghb-card-border') === bg.cardBorderStyle
+        );
+      });
+      const borderMeta = Config.CARD_BORDER_STYLES.find((item) => item.id === bg.cardBorderStyle);
+      if (els.cardBorderDesc && borderMeta) {
+        els.cardBorderDesc.textContent = borderMeta.desc;
+      }
+
+      // 侧边栏外观同步（独立纯色 solid / 原生默认 native）
       const sb = cfg.sidebar;
       els.sidebarModeBtns.forEach((btn) => {
         btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-sidebar-mode') === sb.mode);
       });
       els.sidebarNativeTip.classList.toggle('ghb-hidden', sb.mode !== 'native');
-      els.sidebarCustomPanel.classList.toggle('ghb-hidden', sb.mode !== 'custom');
-      els.sidebarOpacityWrap.classList.toggle('ghb-hidden', sb.mode === 'native');
+      els.sidebarCustomPanel.classList.toggle('ghb-hidden', sb.mode !== 'solid');
 
       els.sidebarPresetBtns.forEach((btn) => {
         const hex = btn.getAttribute('data-ghb-sidebar-preset');
@@ -2575,8 +2814,6 @@
         els.sidebarHex.value = sb.customColor;
         els.sidebarHex.classList.remove('ghb-invalid');
       }
-      els.sidebarOpacity.value = String(sb.opacity);
-      els.sidebarOpacityVal.textContent = `${sb.opacity}%`;
 
       // 输入框美化参数同步（阶段 2 & 2.5）
       const ib = cfg.inputBox;

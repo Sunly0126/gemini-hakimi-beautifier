@@ -19,11 +19,21 @@
   --ghb-header-alpha: 0;
   --ghb-eyecare-alpha: 0;
 
-  /* 侧边栏外观变量（收起态与展开态统一驱动） */
+  /* 侧边栏独立纯色与高对比文字/图标变量（收起态与展开态统一驱动） */
   --ghb-sidebar-bg: transparent;
   --ghb-sidebar-blur: none;
   --ghb-sidebar-border: transparent;
-  --ghb-sidebar-hover: rgba(0, 0, 0, 0.05);
+  --ghb-sidebar-hover: rgba(15, 23, 42, 0.065);
+  --ghb-sidebar-text: #1F242D;
+  --ghb-sidebar-text-muted: #525B6B;
+  --ghb-sidebar-icon: #262D38;
+
+  /* 窄屏顶部导航栏高可读底色条与反色变量 */
+  --ghb-mobile-header-bg: rgba(246, 242, 234, 0.96);
+  --ghb-mobile-header-border: rgba(15, 23, 42, 0.09);
+  --ghb-mobile-header-text: #1F242D;
+  --ghb-mobile-header-icon: #262D38;
+  --ghb-mobile-header-hover: rgba(15, 23, 42, 0.065);
 
   /* 输入框美学边框与质感变量（阶段 2 & 2.5） */
   --ghb-input-bg: transparent;
@@ -38,6 +48,24 @@
   --ghb-border-c2-rgb: 244, 167, 214;
   --ghb-border-frost-1: #A5D8FA;
   --ghb-border-frost-2: #E6F5FF;
+
+  /* 高清浮卡模式：悬浮护眼对话卡片变量 */
+  --ghb-card-bg: rgba(250, 247, 242, 0.88);
+  --ghb-user-card-bg: rgba(239, 242, 244, 0.90);
+  --ghb-card-blur: blur(12px) saturate(132%);
+  --ghb-card-max-width: 760px;
+  --ghb-card-text: #22262E;
+  --ghb-card-text-muted: #596372;
+  --ghb-card-heading: #151820;
+  --ghb-card-link: #2759B8;
+  --ghb-card-code-inline-bg: rgba(30, 41, 59, 0.075);
+  --ghb-card-code-inline-text: #1F2937;
+  --ghb-card-quote-bg: rgba(30, 41, 59, 0.04);
+  --ghb-card-quote-border: rgba(116, 134, 184, 0.44);
+  --ghb-card-table-border: rgba(30, 41, 59, 0.13);
+  --ghb-card-table-head-bg: rgba(30, 41, 59, 0.045);
+  --ghb-card-shadow: 0 10px 30px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05);
+  --ghb-user-card-shadow: 0 7px 22px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.045);
 }
 
 /* CSS Houdini @property：驱动星光流光边框平滑旋转，完全无需 overflow: hidden */
@@ -112,11 +140,13 @@ html.ghb-bg-active #ghb-bg-layer {
   transition: opacity 0.36s ease, filter 0.16s ease, transform 0.16s ease;
 }
 
-html.ghb-bg-mode-image #ghb-bg-layer .ghb-bg-image {
+html.ghb-bg-mode-image #ghb-bg-layer .ghb-bg-image,
+html.ghb-bg-mode-floating #ghb-bg-layer .ghb-bg-image {
   display: block;
 }
 
-html.ghb-bg-mode-image.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
+html.ghb-bg-mode-image.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image,
+html.ghb-bg-mode-floating.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
   opacity: 1;
 }
 
@@ -236,11 +266,11 @@ html.ghb-bg-mode-solid mobile-controls {
 
 /* 宽屏模式（>= 960px）：全宽父顶栏透明，仅将右上角 Share + ⋮ 容器美化为悬浮圆角毛玻璃胶囊 */
 @media (min-width: 960px) {
-  html.ghb-bg-mode-image header,
-  html.ghb-bg-mode-image bard-header,
-  html.ghb-bg-mode-image .top-bar-container,
-  html.ghb-bg-mode-image .desktop-ogb-buffer,
-  html.ghb-bg-mode-image .boqOnegoogleliteOgbOneGoogleBar {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) bard-header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .top-bar-container,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .desktop-ogb-buffer,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -249,7 +279,7 @@ html.ghb-bg-mode-solid mobile-controls {
   }
 
   /* 右上角 Share + ⋮ 悬浮圆角毛玻璃卡片（避免贴死边缘直角灰色块） */
-  html.ghb-bg-mode-image top-bar-actions {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions {
     border-radius: 18px !important;
     margin: 10px 14px 0 0 !important;
     padding: 4px 8px !important;
@@ -261,21 +291,21 @@ html.ghb-bg-mode-solid mobile-controls {
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   }
 
-  html.ghb-bg-mode-image[data-ghb-page-theme="light"] top-bar-actions {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-page-theme="light"] top-bar-actions {
     background-color: rgba(255, 255, 255, 0.52) !important;
     border: 1px solid rgba(255, 255, 255, 0.58) !important;
     box-shadow: 0 4px 14px rgba(15, 23, 32, 0.08) !important;
   }
 
-  html.ghb-bg-mode-image[data-ghb-page-theme="dark"] top-bar-actions {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-page-theme="dark"] top-bar-actions {
     background-color: rgba(30, 32, 40, 0.55) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
   }
 
   /* 防止胶囊内子容器叠加双重毛玻璃框 */
-  html.ghb-bg-mode-image top-bar-actions header,
-  html.ghb-bg-mode-image top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -284,57 +314,122 @@ html.ghb-bg-mode-solid mobile-controls {
   }
 }
 
-/* 窄屏 / 移动端布局（< 960px）：全宽顶栏铺满顶部平滑半透明毛玻璃融合 */
+/* 窄屏 / 移动端布局（< 960px）：高可读高不透明度底色条 + 自动高对比文字/图标反色（彻底防深色壁纸干扰） */
 @media (max-width: 959px) {
-  html.ghb-bg-mode-image header,
-  html.ghb-bg-mode-image bard-header,
-  html.ghb-bg-mode-image .top-bar-container,
-  html.ghb-bg-mode-image .mobile-header,
-  html.ghb-bg-mode-image .desktop-ogb-buffer,
-  html.ghb-bg-mode-image mobile-controls {
-    background-color: rgba(var(--ghb-surface-rgb), var(--ghb-header-alpha)) !important;
-    backdrop-filter: blur(12px) saturate(125%) !important;
-    -webkit-backdrop-filter: blur(12px) saturate(125%) !important;
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+    header,
+    bard-header,
+    .top-bar-container,
+    .mobile-header,
+    .desktop-ogb-buffer,
+    mobile-controls
+  ) {
+    background-color: var(--ghb-mobile-header-bg) !important;
+    backdrop-filter: blur(10px) saturate(120%) !important;
+    -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
     border-radius: 0 !important;
     margin: 0 !important;
+    border-bottom: 1px solid var(--ghb-mobile-header-border) !important;
+    color: var(--ghb-mobile-header-text) !important;
+    --gem-sys-color--on-surface: var(--ghb-mobile-header-text) !important;
+    --gem-sys-color--on-surface-variant: var(--ghb-mobile-header-icon) !important;
+    --bard-color-on-surface: var(--ghb-mobile-header-text) !important;
+    --bard-color-on-surface-variant: var(--ghb-mobile-header-icon) !important;
+    --gm3-sys-color-on-surface: var(--ghb-mobile-header-text) !important;
+    --gm3-sys-color-on-surface-variant: var(--ghb-mobile-header-icon) !important;
+    --mdc-icon-button-icon-color: var(--ghb-mobile-header-icon) !important;
+    --mat-icon-color: var(--ghb-mobile-header-icon) !important;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   }
 
-  /* 窄屏下内部操作条透明，避免与全宽顶栏重叠成双层色块 */
-  html.ghb-bg-mode-image top-bar-actions,
-  html.ghb-bg-mode-image .boqOnegoogleliteOgbOneGoogleBar {
+  /* 窄屏顶栏内部嵌套子容器保持透明无重复边框，避免叠出双层色块与双底线 */
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+    top-bar-actions,
+    .boqOnegoogleliteOgbOneGoogleBar,
+    bard-header header,
+    bard-header .top-bar-container,
+    bard-header mobile-controls,
+    header .top-bar-container,
+    header mobile-controls,
+    .top-bar-container mobile-controls
+  ) {
     background-color: transparent !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     border: none !important;
+    border-bottom: none !important;
     box-shadow: none !important;
+  }
+
+  /* 窄屏顶栏内菜单、模型选择标题、新建对话与更多按钮强制高对比可读 */
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+    header,
+    bard-header,
+    .top-bar-container,
+    .mobile-header,
+    mobile-controls,
+    top-bar-actions
+  ) :is(button, a, [role="button"], span, h1, h2, .logo-text, .model-name) {
+    color: var(--ghb-mobile-header-text) !important;
+  }
+
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+    header,
+    bard-header,
+    .top-bar-container,
+    .mobile-header,
+    mobile-controls,
+    top-bar-actions
+  ) :is(mat-icon, button svg, [role="button"] svg) {
+    color: var(--ghb-mobile-header-icon) !important;
+  }
+
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+    header,
+    bard-header,
+    .top-bar-container,
+    .mobile-header,
+    mobile-controls,
+    top-bar-actions
+  ) :is(button:hover, [role="button"]:hover) {
+    background-color: var(--ghb-mobile-header-hover) !important;
   }
 }
 
 /* ==========================================================================
-   5. 左侧侧边栏外观（同时覆盖收起态窄图标条与展开态完整抽屉）
+   5. 左侧侧边栏外观（独立 100% 不透明纯色，同时覆盖收起态窄图标条与展开态完整抽屉，强制高对比反色）
    ========================================================================== */
 
-/* 侧边栏外层宿主：承载毛玻璃/自定义背景与极淡半透明分隔线，仅在侧边栏作用域覆写局部底色变量 */
+/* 侧边栏外层宿主：100% 不透明纯色彻底遮挡底层背景图，同步注入高对比文本/图标语义变量 */
 html.ghb-sidebar-active bard-sidenav,
 html.ghb-sidebar-active mat-sidenav,
 html.ghb-sidebar-active .mat-drawer,
 html.ghb-sidebar-active side-navigation-v2 {
   background-color: var(--ghb-sidebar-bg) !important;
   background-image: none !important;
-  backdrop-filter: var(--ghb-sidebar-blur) !important;
-  -webkit-backdrop-filter: var(--ghb-sidebar-blur) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-right: 1px solid var(--ghb-sidebar-border) !important;
   box-shadow: none !important;
-  --mat-sidenav-container-background-color: transparent !important;
+  color: var(--ghb-sidebar-text) !important;
+  --mat-sidenav-container-background-color: var(--ghb-sidebar-bg) !important;
   --mat-sidenav-container-divider-color: var(--ghb-sidebar-border) !important;
   --bard-color-sidenav-background: transparent !important;
   --gem-sys-color--surface-container: transparent !important;
   --gem-sys-color--surface-container-low: transparent !important;
   --gem-sys-color--surface-container-lowest: transparent !important;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  --gem-sys-color--on-surface: var(--ghb-sidebar-text) !important;
+  --gem-sys-color--on-surface-variant: var(--ghb-sidebar-text-muted) !important;
+  --bard-color-on-surface: var(--ghb-sidebar-text) !important;
+  --bard-color-on-surface-variant: var(--ghb-sidebar-text-muted) !important;
+  --gm3-sys-color-on-surface: var(--ghb-sidebar-text) !important;
+  --gm3-sys-color-on-surface-variant: var(--ghb-sidebar-text-muted) !important;
+  --mdc-icon-button-icon-color: var(--ghb-sidebar-icon) !important;
+  --mat-icon-color: var(--ghb-sidebar-icon) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-/* 侧边栏内部结构容器（收起态窄条 + 展开态列表 + 底部设置与头像区）：全部透出宿主底色，消灭原生纯白块 */
+/* 侧边栏内部结构容器（收起态窄条 + 展开态列表 + 底部设置与头像区）：全部透出宿主纯色，消灭原生异色补丁 */
 html.ghb-sidebar-active bard-sidenav .mat-drawer-inner-container,
 html.ghb-sidebar-active mat-sidenav .mat-drawer-inner-container,
 html.ghb-sidebar-active .mat-drawer .mat-drawer-inner-container,
@@ -362,45 +457,59 @@ html.ghb-sidebar-active bard-sidenav .bottom-container {
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
+  color: var(--ghb-sidebar-text) !important;
 }
 
 /* 侧边栏交互项柔和悬停/选中高亮，保障清晰可读且不遮挡点击 */
-html.ghb-sidebar-active bard-sidenav a:hover,
-html.ghb-sidebar-active bard-sidenav [role="button"]:hover,
-html.ghb-sidebar-active bard-sidenav .conversation:hover,
-html.ghb-sidebar-active bard-sidenav .selected,
-html.ghb-sidebar-active side-navigation-content a:hover,
-html.ghb-sidebar-active side-navigation-content [role="button"]:hover {
-  background-color: var(--ghb-sidebar-hover);
+html.ghb-sidebar-active :is(bard-sidenav, mat-sidenav, side-navigation-v2, side-navigation-content) :is(
+  a:hover,
+  button:hover,
+  [role="button"]:hover,
+  .conversation:hover,
+  .selected
+) {
+  background-color: var(--ghb-sidebar-hover) !important;
 }
 
-/* 跨明暗反差保护：例如在浅色 Gemini 下选用深色自定义侧边栏（如深夜柔炭），或反之 */
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] mat-sidenav,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] side-navigation-content {
-  color: #edf1f5 !important;
-  --gem-sys-color--on-surface: #edf1f5 !important;
-  --gem-sys-color--on-surface-variant: #c2cad4 !important;
+/* 强制高对比文字与图标自适应（浅底深字 / 深底浅字，同时覆盖收起态窄条、展开态导航项与底部设置图标） */
+html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer,
+  side-navigation-v2,
+  side-navigation-content
+) :is(a, button, [role="button"], span, p, h1, h2, h3, label, .conversation-title, .title) {
+  color: var(--ghb-sidebar-text) !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav mat-icon,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav svg,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] side-navigation-content mat-icon {
-  color: #e3e9f0 !important;
+html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer,
+  side-navigation-v2,
+  side-navigation-content
+) :is(mat-icon, .mat-icon, button svg, [role="button"] svg, a svg) {
+  color: var(--ghb-sidebar-icon) !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] mat-sidenav,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] side-navigation-content {
-  color: #1f2429 !important;
-  --gem-sys-color--on-surface: #1f2429 !important;
-  --gem-sys-color--on-surface-variant: #4c5560 !important;
+html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer,
+  side-navigation-v2,
+  side-navigation-content
+) mat-icon svg {
+  fill: currentColor !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav mat-icon,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav svg,
-html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] side-navigation-content mat-icon {
-  color: #2f3740 !important;
+html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+  bard-sidenav,
+  mat-sidenav,
+  .mat-drawer,
+  side-navigation-v2,
+  side-navigation-content
+) :is(.location-footer, .sidenav-footer, .subtitle, .secondary-text) {
+  color: var(--ghb-sidebar-text-muted) !important;
 }
 
 /* ==========================================================================
@@ -722,7 +831,580 @@ html.ghb-soft-code model-response pre:not(.code-block pre) {
 }
 
 /* ==========================================================================
-   10. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
+   10. 高清浮卡模式（清晰原图背景 + 悬浮护眼对话卡片 + 4 种精致边框点缀）
+   选择器原则：
+   - 仅依赖语义自定义标签与稳定语义容器（user-query / model-response / data-message-author-role），
+     绝不使用易变的混淆类名，且利用 :not(:has(...)) 杜绝双重套卡。
+   - 严格限定在对话气泡与回复宿主，绝不触碰输入框、侧边栏或底部回到底部箭头按钮（↓）。
+   ========================================================================== */
+
+/* 10.1 Gemini 回复悬浮护眼卡片（收窄居中包裹正文，四周留出清晰背景视野，绝不延伸至右上角 Share 下方） */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) {
+  display: block !important;
+  position: relative !important;
+  box-sizing: border-box !important;
+  width: fit-content !important;
+  min-width: min(360px, calc(100% - 32px)) !important;
+  max-width: min(var(--ghb-card-max-width, 760px), calc(100% - 48px)) !important;
+  border-radius: 20px !important;
+  padding: 16px 22px !important;
+  margin-top: 12px !important;
+  margin-bottom: 24px !important;
+  margin-inline: auto !important;
+  background-color: var(--ghb-card-bg) !important;
+  background-image: none !important;
+  backdrop-filter: var(--ghb-card-blur) !important;
+  -webkit-backdrop-filter: var(--ghb-card-blur) !important;
+  box-shadow: var(--ghb-card-shadow) !important;
+  overflow: visible !important;
+  isolation: isolate;
+  color: var(--ghb-card-text) !important;
+  --gem-sys-color--on-surface: var(--ghb-card-text) !important;
+  --gem-sys-color--on-surface-variant: var(--ghb-card-text-muted) !important;
+  --bard-color-on-surface: var(--ghb-card-text) !important;
+  --bard-color-on-surface-variant: var(--ghb-card-text-muted) !important;
+  --gm3-sys-color-on-surface: var(--ghb-card-text) !important;
+  --gm3-sys-color-on-surface-variant: var(--ghb-card-text-muted) !important;
+  --mat-icon-color: var(--ghb-card-text-muted);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s ease,
+    max-width 0.2s ease;
+}
+
+/* 透出回复卡片统一磨砂底色，收敛内部子容器多余的左右大留白与缩进，并确保宽内容可正常滚动不撑破卡片 */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(
+  response-container,
+  .response-container,
+  .response-container-content,
+  .presented-response-container,
+  .response-content,
+  .response-content-container,
+  message-content,
+  .markdown-main-panel
+) {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+/* 卡片内代码块与 pre 保持横向滚动且严防撑破收窄后的浮卡 */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(code-block, .code-block, pre) {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) pre {
+  overflow-x: auto !important;
+}
+
+/* 10.2 用户提问悬浮护眼气泡卡片（与收窄后的回复卡片对齐同一视野中轴，以轻微色调区分“我问的”和“AI 答的”） */
+html.ghb-bg-mode-floating user-query {
+  display: block;
+  box-sizing: border-box;
+  max-width: min(var(--ghb-card-max-width, 760px), calc(100% - 48px)) !important;
+  margin-top: 14px !important;
+  margin-bottom: 12px !important;
+  margin-inline: auto !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  position: relative !important;
+  box-sizing: border-box !important;
+  border-radius: 20px !important;
+  padding: 13px 18px !important;
+  background-color: var(--ghb-user-card-bg) !important;
+  background-image: none !important;
+  backdrop-filter: var(--ghb-card-blur) !important;
+  -webkit-backdrop-filter: var(--ghb-card-blur) !important;
+  box-shadow: var(--ghb-user-card-shadow) !important;
+  overflow: visible !important;
+  isolation: isolate;
+  color: var(--ghb-card-text) !important;
+  --gem-sys-color--on-surface: var(--ghb-card-text) !important;
+  --gem-sys-color--on-surface-variant: var(--ghb-card-text-muted) !important;
+  --bard-color-on-surface: var(--ghb-card-text) !important;
+  --bard-color-on-surface-variant: var(--ghb-card-text-muted) !important;
+  --gm3-sys-color-on-surface: var(--ghb-card-text) !important;
+  --gm3-sys-color-on-surface-variant: var(--ghb-card-text-muted) !important;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
+}
+
+html.ghb-bg-mode-floating user-query :is(.query-text, .query-text-line) {
+  background-color: transparent !important;
+  color: var(--ghb-card-text) !important;
+}
+
+/* 10.3 卡片内长文字、列表、标题、引用块、表格、行内代码与底部操作栏高对比可读排版（严格保护代码块语法高亮） */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(p, li, ol, ul, td, th, blockquote, strong, b, em, dt, dd):not(code-block *):not(.code-block *):not(pre *) {
+  color: var(--ghb-card-text) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(h1, h2, h3, h4, h5, h6):not(code-block *):not(.code-block *):not(pre *) {
+  color: var(--ghb-card-heading) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) a:not(code-block *):not(.code-block *):not(pre *) {
+  color: var(--ghb-card-link) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :not(pre) > code:not(code-block *):not(.code-block *) {
+  background-color: var(--ghb-card-code-inline-bg) !important;
+  color: var(--ghb-card-code-inline-text) !important;
+  border-radius: 6px;
+  padding: 1px 5px;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) blockquote {
+  background-color: var(--ghb-card-quote-bg) !important;
+  border-left: 3px solid var(--ghb-card-quote-border) !important;
+  border-radius: 0 10px 10px 0;
+  padding: 8px 14px;
+  margin: 10px 0;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(table-block, .table-container, .horizontal-scroll-wrapper) {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) table {
+  border-color: var(--ghb-card-table-border) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(th, td) {
+  border-color: var(--ghb-card-table-border) !important;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) th {
+  background-color: var(--ghb-card-table-head-bg) !important;
+}
+
+/* 底部点赞/点踩/复制/分享操作栏与正文自然左对齐、绝不裁切 */
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(message-actions, .response-footer, .actions-container-v2) {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  margin-top: 8px;
+  margin-left: 0 !important;
+  padding-left: 0 !important;
+  padding-bottom: 2px;
+  justify-content: flex-start;
+}
+
+html.ghb-bg-mode-floating :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(message-actions button, message-actions mat-icon, model-thoughts button, model-thoughts mat-icon) {
+  color: var(--ghb-card-text-muted) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) :is(code-block .code-block, .code-block) {
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px;
+}
+
+/* ==========================================================================
+   10.4 四种对话卡片边框小设计（纯 CSS / 伪元素 / 内联数据 SVG，均 pointer-events: none）
+   ========================================================================== */
+
+/* ---- 设计 1：starlight_corner（星光角饰，默认）---- */
+html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="light"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(136, 144, 232, 0.36) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 0.5px rgba(154, 162, 240, 0.14) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(164, 174, 255, 0.28) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(212, 220, 255, 0.16),
+    inset 0 0 0 0.5px rgba(164, 174, 255, 0.12) !important;
+}
+
+/* 右上角 + 左下角极小半透明四角星（✦）微光角饰 */
+html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 3 !important;
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: top 7px right 9px, bottom 7px left 9px !important;
+  background-size: 16px 16px, 11px 11px !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M11 2.2 L12.3 7.6 L17.8 9 L12.3 10.4 L11 15.8 L9.7 10.4 L4.2 9 L9.7 7.6 Z' fill='%23818AE8' fill-opacity='0.52'/%3E%3Ccircle cx='4.5' cy='4.5' r='1.15' fill='%23C69AF2' fill-opacity='0.48'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 L9.2 6.8 L14.5 8 L9.2 9.2 L8 14.5 L6.8 9.2 L1.5 8 L6.8 6.8 Z' fill='%23B48FE8' fill-opacity='0.42'/%3E%3C/svg%3E") !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::before {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M11 2.2 L12.3 7.6 L17.8 9 L12.3 10.4 L11 15.8 L9.7 10.4 L4.2 9 L9.7 7.6 Z' fill='%23D6DCFF' fill-opacity='0.58'/%3E%3Ccircle cx='4.5' cy='4.5' r='1.15' fill='%23ECC8FA' fill-opacity='0.5'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 L9.2 6.8 L14.5 8 L9.2 9.2 L8 14.5 L6.8 9.2 L1.5 8 L6.8 6.8 Z' fill='%23C8B8FF' fill-opacity='0.46'/%3E%3C/svg%3E") !important;
+}
+
+/* ---- 设计 2：frost_edge（冰晶微边）---- */
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="light"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(118, 194, 240, 0.48) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 2px 12px rgba(135, 212, 255, 0.16) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(140, 214, 252, 0.34) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(230, 248, 255, 0.32),
+    inset 0 2px 12px rgba(125, 206, 250, 0.12) !important;
+}
+
+/* 顶部柔和冰面反光高光丝线 */
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::before {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 20px !important;
+  right: 20px !important;
+  height: 1.5px !important;
+  border-radius: 999px !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 3 !important;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(220, 245, 255, 0.9) 25%,
+    rgba(255, 255, 255, 0.96) 50%,
+    rgba(220, 245, 255, 0.9) 75%,
+    rgba(255, 255, 255, 0) 100%
+  ) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::before {
+  opacity: 0.56;
+}
+
+/* 角落极淡冰晶 / 雪花小角标 */
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 3 !important;
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: top 7px right 9px, bottom 8px left 10px !important;
+  background-size: 16px 16px, 10px 10px !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368BCEB' stroke-opacity='0.48' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M12 3V21M4.2 7.5L19.8 16.5M19.8 7.5L4.2 16.5'/%3E%3Cpath d='M10 5L12 7L14 5M10 19L12 17L14 19M5.2 10L7.7 9.5L7.1 7M18.8 14L16.3 14.5L16.9 17M16.9 7L16.3 9.5L18.8 10M7.1 17L7.7 14.5L5.2 14'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1L9 7L7 13L5 7Z' fill='%238ED2F6' fill-opacity='0.38'/%3E%3C/svg%3E") !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::after {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D6F2FF' stroke-opacity='0.52' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M12 3V21M4.2 7.5L19.8 16.5M19.8 7.5L4.2 16.5'/%3E%3Cpath d='M10 5L12 7L14 5M10 19L12 17L14 19M5.2 10L7.7 9.5L7.1 7M18.8 14L16.3 14.5L16.9 17M16.9 7L16.3 9.5L18.8 10M7.1 17L7.7 14.5L5.2 14'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1L9 7L7 13L5 7Z' fill='%23CFEFFF' fill-opacity='0.44'/%3E%3C/svg%3E") !important;
+}
+
+/* ---- 设计 3：bookmark（手账书签）---- */
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"][data-ghb-card-tone="light"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(30, 41, 59, 0.085) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+}
+
+/* Gemini 回复卡片左侧 3px 柔和圆角渐变书签色条 */
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+) {
+  padding-left: 25px !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
+)::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 6px !important;
+  top: 16px !important;
+  bottom: 16px !important;
+  width: 3px !important;
+  border-radius: 999px !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 3 !important;
+  background: linear-gradient(180deg, #8BA6E9 0%, #8FC5B0 55%, #D9B89C 100%) !important;
+  opacity: 0.92;
+}
+
+/* 用户提问卡片右侧 3px 柔和圆角渐变书签色条 */
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  padding-right: 22px !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+)::before {
+  content: "" !important;
+  position: absolute !important;
+  right: 6px !important;
+  top: 12px !important;
+  bottom: 12px !important;
+  width: 3px !important;
+  border-radius: 999px !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 3 !important;
+  background: linear-gradient(180deg, #9599F8 0%, #C79AF2 55%, #F0B4D4 100%) !important;
+  opacity: 0.92;
+}
+
+/* ---- 设计 4：glass_pure（极简玻璃）---- */
+html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone="light"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.42) !important;
+}
+
+html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone="dark"] :is(
+  model-response,
+  response-container:not(model-response response-container),
+  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
+  user-query .user-query-bubble-with-background,
+  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
+  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
+  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+) {
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    var(--ghb-card-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+/* ==========================================================================
+   11. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
    ========================================================================== */
 
 html.ghb-bg-active .cdk-overlay-container,

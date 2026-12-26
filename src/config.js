@@ -103,21 +103,106 @@
     offsetY: 110
   });
 
-  /** 4 套侧边栏护眼快捷色块 */
+  /** 4 套高清浮卡模式：对话卡片护眼底色预设 */
+  const FLOATING_CARD_PRESETS = Object.freeze([
+    Object.freeze({
+      id: 'xuan-paper-soft',
+      name: '宣纸柔白',
+      hex: '#FAF7F2',
+      tone: 'light',
+      desc: '默认推荐：温润宣纸柔白底色，久读舒适护眼'
+    }),
+    Object.freeze({
+      id: 'bean-green-soft',
+      name: '豆沙浅绿',
+      hex: '#EDF5EF',
+      tone: 'light',
+      desc: '清透低饱和豆沙绿意，柔和缓解视觉疲劳'
+    }),
+    Object.freeze({
+      id: 'starlight-mist',
+      name: '星光薄雾',
+      hex: '#F4F1FA',
+      tone: 'light',
+      desc: '微醺星雾浅紫白，轻盈通透带淡淡梦幻感'
+    }),
+    Object.freeze({
+      id: 'night-charcoal-card',
+      name: '深夜柔炭',
+      hex: '#1E212B',
+      tone: 'dark',
+      desc: '深色壁纸/暗色模式专用，自动高对比清晰可读'
+    })
+  ]);
+
+  /** 4 种高清浮卡对话卡片边框小设计 */
+  const CARD_BORDER_STYLES = Object.freeze([
+    Object.freeze({
+      id: 'starlight_corner',
+      name: '星光角饰',
+      desc: '柔和淡紫蓝 1px 细描边，右上角与左下角点缀极小半透明四角星（✦）微光',
+      preview: 'linear-gradient(135deg, #8E95F5 0%, #D9D3FA 55%, #F2C9E6 100%)'
+    }),
+    Object.freeze({
+      id: 'frost_edge',
+      name: '冰晶微边',
+      desc: '清透淡冰蓝细边框与顶部柔和反光高光，角落点缀极淡冰晶雪花小角标',
+      preview: 'linear-gradient(135deg, #7CCBF5 0%, #E7F7FF 55%, #A3D9FA 100%)'
+    }),
+    Object.freeze({
+      id: 'bookmark',
+      name: '手账书签',
+      desc: '极淡 1px 描边 + Gemini 回复左侧（用户右侧）3px 柔和圆角渐变色条',
+      preview: 'linear-gradient(180deg, #8BA6E9 0%, #8FC5B0 55%, #D9B89C 100%)'
+    }),
+    Object.freeze({
+      id: 'glass_pure',
+      name: '极简玻璃',
+      desc: '干净的 1px 液态玻璃亮边与柔和悬浮投影，无额外角标点缀',
+      preview: 'linear-gradient(135deg, rgba(255,255,255,0.88) 0%, rgba(210,224,236,0.48) 100%)'
+    })
+  ]);
+
+  /** 高清浮卡模式：Gemini 回复卡片宽度三档预设 */
+  const FLOATING_CARD_WIDTHS = Object.freeze([
+    Object.freeze({
+      id: 'compact',
+      name: '紧凑',
+      maxWidthPx: 660,
+      label: '紧凑 (660px)',
+      desc: '更紧凑居中，四周留出更大面积清晰背景视野'
+    }),
+    Object.freeze({
+      id: 'medium',
+      name: '适中',
+      maxWidthPx: 760,
+      label: '适中 (760px)',
+      desc: '默认推荐：均衡正文阅读宽度与背景留白比例'
+    }),
+    Object.freeze({
+      id: 'wide',
+      name: '宽松',
+      maxWidthPx: 880,
+      label: '宽松 (880px)',
+      desc: '适合宽屏查看长代码块与多列表格'
+    })
+  ]);
+
+  /** 6 套侧边栏独立不透明护眼纯色预设 */
   const SIDEBAR_PRESETS = Object.freeze([
+    Object.freeze({
+      id: 'sidebar-xuan-paper',
+      name: '宣纸柔白',
+      hex: '#F6F2EA',
+      tone: 'light',
+      desc: '默认推荐：温润宣纸柔白，清晰舒眼不刺目'
+    }),
     Object.freeze({
       id: 'sidebar-bean-green',
       name: '豆沙浅绿',
       hex: '#E4EFE7',
       tone: 'light',
       desc: '清新低饱和豆沙浅绿，柔和护眼'
-    }),
-    Object.freeze({
-      id: 'sidebar-xuan-beige',
-      name: '宣纸柔米',
-      hex: '#F6F2EA',
-      tone: 'light',
-      desc: '温润宣纸米白色调，减少视觉疲劳'
     }),
     Object.freeze({
       id: 'sidebar-morandi-gray',
@@ -127,11 +212,25 @@
       desc: '沉静中性暖灰，低调百搭'
     }),
     Object.freeze({
+      id: 'sidebar-minimal-gray',
+      name: '极简浅灰',
+      hex: '#F3F5F8',
+      tone: 'light',
+      desc: '干净清爽极简浅灰，现代通透'
+    }),
+    Object.freeze({
       id: 'sidebar-night-charcoal',
       name: '深夜柔炭',
-      hex: '#181A22',
+      hex: '#1B1E26',
       tone: 'dark',
-      desc: '深邃柔炭底色，契合暗色护眼氛围'
+      desc: '深邃柔炭纯色，暗色护眼高对比'
+    }),
+    Object.freeze({
+      id: 'sidebar-dusk-blue',
+      name: '暮色深蓝',
+      hex: '#1E2430',
+      tone: 'dark',
+      desc: '沉静暮色深蓝，夜间专注耐看'
     })
   ]);
 
@@ -260,6 +359,10 @@
     blurPx: Object.freeze({ min: 0, max: 24 }),
     overlayOpacity: Object.freeze({ min: 0, max: 85 }),
     contentTransparency: Object.freeze({ min: 0, max: 100 }),
+    floatingBgBlurPx: Object.freeze({ min: 0, max: 12 }),
+    floatingBgDim: Object.freeze({ min: 0, max: 45 }),
+    cardOpacity: Object.freeze({ min: 70, max: 98 }),
+    cardBlurPx: Object.freeze({ min: 0, max: 20 }),
     eyeCareWarmth: Object.freeze({ min: 0, max: 40 }),
     gradientAngle: Object.freeze({ min: 0, max: 360 }),
     sidebarOpacity: Object.freeze({ min: 10, max: 100 }),
@@ -307,7 +410,7 @@
 
     /** 区块 1：背景系统 */
     background: Object.freeze({
-      /** 背景模式：'native' | 'solid' | 'image' */
+      /** 背景模式：'native' | 'solid' | 'image' | 'floating_cards' */
       mode: 'native',
       /** 纯色子模式：'pure'（纯纯色） | 'gradient'（渐变色） */
       solidType: 'pure',
@@ -330,14 +433,28 @@
         height: 0,
         sizeBytes: 0
       }),
-      /** 背景模糊度（0 ~ 24 px） */
+      /** 柔光壁纸模式：背景模糊度（0 ~ 24 px） */
       blurPx: 4,
-      /** 护眼压暗 / 柔光遮罩强度（0 ~ 85 %） */
+      /** 柔光壁纸模式：护眼压暗 / 柔光遮罩强度（0 ~ 85 %） */
       overlayOpacity: 24,
-      /** 遮罩风格：'dark'（护眼压暗） | 'soft'（柔光滤雾） */
+      /** 柔光壁纸模式：遮罩风格 'dark'（护眼压暗） | 'soft'（柔光滤雾） */
       overlayTone: 'dark',
-      /** 主内容区背景通透度（0 ~ 100 %，越高越透出底层壁纸） */
-      contentTransparency: 48
+      /** 柔光壁纸模式：主内容区背景通透度（0 ~ 100 %，越高越透出底层壁纸） */
+      contentTransparency: 48,
+      /** 高清浮卡模式：背景清晰模糊度（0 ~ 12 px，默认 0px 保持原图清晰） */
+      floatingBgBlurPx: 0,
+      /** 高清浮卡模式：轻柔防眩压暗（0 ~ 45 %，默认 8%） */
+      floatingBgDim: 8,
+      /** 高清浮卡模式：悬浮护眼对话卡片底色（默认宣纸柔白 #FAF7F2） */
+      cardBgColor: '#FAF7F2',
+      /** 高清浮卡模式：卡片不透明度（70 ~ 98 %，默认 88%） */
+      cardOpacity: 88,
+      /** 高清浮卡模式：卡片毛玻璃模糊度（0 ~ 20 px，默认 12px） */
+      cardBlurPx: 12,
+      /** 高清浮卡模式：卡片边框小设计 'starlight_corner' | 'frost_edge' | 'bookmark' | 'glass_pure' */
+      cardBorderStyle: 'starlight_corner',
+      /** 高清浮卡模式：Gemini 回复卡片最大宽度档位 'compact'(660px) | 'medium'(760px) | 'wide'(880px) */
+      cardWidth: 'medium'
     }),
 
     /** 悬浮球位置配置（支持自由拖拽并按相对视口边缘持久化） */
@@ -353,14 +470,14 @@
       softenCodeBlock: false
     }),
 
-    /** 侧边栏外观配置（同时适配收起态与展开态） */
+    /** 侧边栏外观配置（同时适配收起态与展开态，采用 100% 不透明独立纯色防壁纸干扰） */
     sidebar: Object.freeze({
-      /** 模式：'glass'（半透明毛玻璃，默认） | 'custom'（自定义颜色） | 'native'（原生默认） */
-      mode: 'glass',
-      /** 自定义颜色 Hex */
-      customColor: '#E4EFE7',
-      /** 侧边栏不透明度（10 ~ 100 %，默认 68%） */
-      opacity: 68
+      /** 模式：'solid'（独立不透明纯色，默认） | 'native'（原生默认） */
+      mode: 'solid',
+      /** 独立纯色 Hex（默认宣纸柔白） */
+      customColor: '#F6F2EA',
+      /** 兼容保留字段（独立纯色模式恒定 100% 不透明） */
+      opacity: 100
     }),
 
     /** 区块 3：阶段 2 & 2.5 —— 输入框美学边框、配色与质感 */
@@ -503,7 +620,12 @@
 
     // 规范化 background 区块
     const rawBg = raw.background && typeof raw.background === 'object' ? raw.background : {};
-    if (rawBg.mode === 'native' || rawBg.mode === 'solid' || rawBg.mode === 'image') {
+    if (
+      rawBg.mode === 'native' ||
+      rawBg.mode === 'solid' ||
+      rawBg.mode === 'image' ||
+      rawBg.mode === 'floating_cards'
+    ) {
       base.background.mode = rawBg.mode;
     }
     base.background.solidType = rawBg.solidType === 'gradient' ? 'gradient' : 'pure';
@@ -558,6 +680,48 @@
       base.background.contentTransparency
     );
 
+    // 规范化高清浮卡模式专属参数
+    base.background.floatingBgBlurPx = clampNumber(
+      rawBg.floatingBgBlurPx,
+      LIMITS.floatingBgBlurPx.min,
+      LIMITS.floatingBgBlurPx.max,
+      base.background.floatingBgBlurPx
+    );
+    base.background.floatingBgDim = clampNumber(
+      rawBg.floatingBgDim,
+      LIMITS.floatingBgDim.min,
+      LIMITS.floatingBgDim.max,
+      base.background.floatingBgDim
+    );
+    base.background.cardBgColor = normalizeHex(rawBg.cardBgColor, base.background.cardBgColor);
+    base.background.cardOpacity = clampNumber(
+      rawBg.cardOpacity,
+      LIMITS.cardOpacity.min,
+      LIMITS.cardOpacity.max,
+      base.background.cardOpacity
+    );
+    base.background.cardBlurPx = clampNumber(
+      rawBg.cardBlurPx,
+      LIMITS.cardBlurPx.min,
+      LIMITS.cardBlurPx.max,
+      base.background.cardBlurPx
+    );
+    if (
+      rawBg.cardBorderStyle === 'starlight_corner' ||
+      rawBg.cardBorderStyle === 'frost_edge' ||
+      rawBg.cardBorderStyle === 'bookmark' ||
+      rawBg.cardBorderStyle === 'glass_pure'
+    ) {
+      base.background.cardBorderStyle = rawBg.cardBorderStyle;
+    }
+    if (
+      rawBg.cardWidth === 'compact' ||
+      rawBg.cardWidth === 'medium' ||
+      rawBg.cardWidth === 'wide'
+    ) {
+      base.background.cardWidth = rawBg.cardWidth;
+    }
+
     // 规范化 eyeCare 区块
     const rawEye = raw.eyeCare && typeof raw.eyeCare === 'object' ? raw.eyeCare : {};
     if (typeof rawEye.enabled === 'boolean') {
@@ -573,18 +737,19 @@
       base.eyeCare.softenCodeBlock = rawEye.softenCodeBlock;
     }
 
-    // 规范化 sidebar 区块
+    // 规范化 sidebar 区块（自动将旧版 'glass' / 'custom' 无缝迁移为 'solid' 独立不透明纯色）
     const rawSidebar = raw.sidebar && typeof raw.sidebar === 'object' ? raw.sidebar : {};
-    if (rawSidebar.mode === 'glass' || rawSidebar.mode === 'custom' || rawSidebar.mode === 'native') {
-      base.sidebar.mode = rawSidebar.mode;
+    if (rawSidebar.mode === 'native') {
+      base.sidebar.mode = 'native';
+    } else if (
+      rawSidebar.mode === 'solid' ||
+      rawSidebar.mode === 'glass' ||
+      rawSidebar.mode === 'custom'
+    ) {
+      base.sidebar.mode = 'solid';
     }
     base.sidebar.customColor = normalizeHex(rawSidebar.customColor, base.sidebar.customColor);
-    base.sidebar.opacity = clampNumber(
-      rawSidebar.opacity,
-      LIMITS.sidebarOpacity.min,
-      LIMITS.sidebarOpacity.max,
-      base.sidebar.opacity
-    );
+    base.sidebar.opacity = 100;
 
     // 规范化悬浮球位置
     const rawFab = raw.fabPosition && typeof raw.fabPosition === 'object' ? raw.fabPosition : {};
@@ -720,6 +885,9 @@
     MAX_WALLPAPER_BYTES,
     EYE_CARE_PRESETS,
     EYE_CARE_GRADIENTS,
+    FLOATING_CARD_PRESETS,
+    FLOATING_CARD_WIDTHS,
+    CARD_BORDER_STYLES,
     SIDEBAR_PRESETS,
     INPUT_BOX_STYLES,
     BORDER_COLOR_PRESETS,
