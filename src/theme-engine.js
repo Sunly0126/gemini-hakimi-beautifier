@@ -19,6 +19,8 @@
       this._bgOverlayEl = null;
       this._bgSurfaceEl = null;
       this._eyeCareLayer = null;
+      this._inputCardEl = null;
+      this._interactionState = 'idle';
       this._themeObserver = null;
       this._mediaQuery = null;
       this._boundRefreshPageTheme = () => this._syncPageThemeAttribute();
@@ -130,6 +132,7 @@
 
       if (prevTheme && prevTheme !== nextTheme && this._currentConfig && this._currentConfig.enabled) {
         this._applySidebar(root, this._currentConfig.sidebar, this._currentConfig.background);
+        this._applyInputBox(root, this._currentConfig.inputBox);
       }
     }
 
@@ -179,13 +182,57 @@
       if (!config.enabled) {
         this._clearBackground(root);
         this._clearSidebar(root);
+        this._clearInputBox(root);
         this._clearEyeCare(root);
         return;
       }
 
       this._applyBackground(root, config.background);
       this._applySidebar(root, config.sidebar, config.background);
+      this._applyInputBox(root, config.inputBox);
       this._applyEyeCare(root, config.eyeCare);
+    }
+
+    /**
+     * 绑定由 DomLocator 定位到的当前输入框卡片元素（安全标记，不修改原生 overflow）
+     * @param {HTMLElement | null} element
+     */
+    setInputBoxTarget(element) {
+      if (element === this._inputCardEl) return;
+
+      if (this._inputCardEl) {
+        this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+      }
+
+      this._inputCardEl = element instanceof HTMLElement ? element : null;
+
+      if (this._inputCardEl) {
+        this._inputCardEl.classList.add('ghb-input-card');
+        try {
+          const pos = global.getComputedStyle(this._inputCardEl).position;
+          if (pos === 'static') {
+            this._inputCardEl.classList.add('ghb-input-rel');
+          }
+        } catch (_err) {
+          this._inputCardEl.classList.add('ghb-input-rel');
+        }
+      }
+
+      const root = document.documentElement;
+      if (root && this._currentConfig && this._currentConfig.enabled) {
+        this._applyInputBox(root, this._currentConfig.inputBox);
+      }
+    }
+
+    /**
+     * 同步 AI 生命周期交互状态（idle / typing / thinking / delivered）
+     * @param {'idle' | 'typing' | 'thinking' | 'delivered'} state
+     */
+    setInteractionState(state) {
+      this._interactionState = state || 'idle';
+      const root = document.documentElement;
+      if (!root) return;
+      root.setAttribute('data-ghb-ai-state', this._interactionState);
     }
 
     /**
@@ -374,6 +421,59 @@
       root.style.setProperty('--ghb-sidebar-blur', 'none');
       root.style.setProperty('--ghb-sidebar-border', 'transparent');
       root.style.setProperty('--ghb-sidebar-hover', 'rgba(0, 0, 0, 0.05)');
+    }
+
+    /**
+     * 应用阶段 2：输入框美学边框与质感（none / starlight / morandi / glass）
+     * @param {HTMLElement} root
+     * @param {typeof Config.DEFAULT_CONFIG.inputBox} inputBox
+     */
+    _applyInputBox(root, inputBox) {
+      if (!inputBox || inputBox.style === 'none') {
+        this._clearInputBox(root);
+        return;
+      }
+
+      const pageTheme = root.getAttribute('data-ghb-page-theme') || this._detectPageTheme();
+      const isDark = pageTheme === 'dark';
+      const bgAlpha = Number((inputBox.bgOpacity / 100).toFixed(3));
+      const bgRgb = isDark ? '30, 32, 40' : '255, 255, 255';
+      const blurCss = inputBox.blurPx > 0 ? `blur(${inputBox.blurPx}px) saturate(135%)` : 'none';
+
+      // 发光强度（0 ~ 100%）映射为柔和的光晕透明度和扩散半径，0% 时彻底无外发光
+      const glowRatio = inputBox.glowIntensity / 100;
+      const glowAlpha = Number((glowRatio * (isDark ? 0.44 : 0.34)).toFixed(3));
+      const glowSpread = glowRatio > 0 ? Math.round(8 + glowRatio * 22) : 0;
+
+      root.classList.remove(
+        'ghb-input-style-starlight',
+        'ghb-input-style-morandi',
+        'ghb-input-style-glass'
+      );
+      root.classList.add('ghb-input-active', `ghb-input-style-${inputBox.style}`);
+
+      root.style.setProperty('--ghb-input-bg', `rgba(${bgRgb}, ${bgAlpha})`);
+      root.style.setProperty('--ghb-input-blur', blurCss);
+      root.style.setProperty('--ghb-input-radius', `${inputBox.borderRadius}px`);
+      root.style.setProperty('--ghb-input-glow-alpha', String(glowAlpha));
+      root.style.setProperty('--ghb-input-glow-spread', `${glowSpread}px`);
+    }
+
+    /**
+     * 清除输入框特效，还原 Gemini 原生输入框外观
+     * @param {HTMLElement} root
+     */
+    _clearInputBox(root) {
+      root.classList.remove(
+        'ghb-input-active',
+        'ghb-input-style-starlight',
+        'ghb-input-style-morandi',
+        'ghb-input-style-glass'
+      );
+      root.style.setProperty('--ghb-input-bg', 'transparent');
+      root.style.setProperty('--ghb-input-blur', 'none');
+      root.style.setProperty('--ghb-input-glow-alpha', '0');
+      root.style.setProperty('--ghb-input-glow-spread', '0px');
     }
 
     /**

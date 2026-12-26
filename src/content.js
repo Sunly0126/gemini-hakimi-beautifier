@@ -15,6 +15,7 @@
   const GHB = (global.GHB = global.GHB || {});
   const Config = GHB.Config;
   const Storage = GHB.Storage;
+  const DomLocator = GHB.DomLocator;
   const ThemeEngine = GHB.ThemeEngine;
   const PanelUI = GHB.PanelUI;
 
@@ -24,6 +25,7 @@
   let panelUI = null;
 
   const themeEngine = new ThemeEngine();
+  const domLocator = new DomLocator();
 
   /**
    * 将配置持久化到 chrome.storage.local（支持拖动滑块防抖与离散操作立即保存）
@@ -98,6 +100,14 @@
       onReset: handleResetConfig
     });
     panelUI.mount();
+
+    // 挂载完成后同步一次当前定位与 AI 状态快照
+    const snap = domLocator.getInputBox();
+    panelUI.setLocatorStatus({
+      located: Boolean(snap.element),
+      rect: snap.rect,
+      state: domLocator.getState()
+    });
   }
 
   /**
@@ -150,10 +160,31 @@
   });
 
   /**
-   * 启动入口：尽早初始化主题层并加载配置，DOM 就绪后挂载悬浮球与抽屉
+   * 启动入口：尽早初始化主题层、输入框定位器并加载配置，DOM 就绪后挂载悬浮球与抽屉
    */
   async function bootstrap() {
     themeEngine.init();
+
+    // 绑定输入框定位变化（驱动阶段 2 边框，并预留给阶段 3 桌宠订阅）
+    domLocator.onInputBoxChange(({ element, rect }) => {
+      themeEngine.setInputBoxTarget(element);
+      if (panelUI) {
+        panelUI.setLocatorStatus({
+          located: Boolean(element),
+          rect
+        });
+      }
+    });
+
+    // 绑定 AI 生命周期状态变化（idle / typing / thinking / delivered）
+    domLocator.onStateChange((state) => {
+      themeEngine.setInteractionState(state);
+      if (panelUI) {
+        panelUI.setLocatorStatus({ state });
+      }
+    });
+
+    domLocator.start();
 
     try {
       currentConfig = await Storage.loadConfig();
@@ -170,9 +201,10 @@
       mountPanel();
     }
 
-    // 预留挂载点：后续阶段在此接入 inputBox（阶段 2）与 pet（阶段 3/4）模块
+    // 预留运行时接口：阶段 3/4 桌宠模块可直接通过 domLocator.onInputBoxChange / onStateChange 挂载
     GHB.runtime = {
       themeEngine,
+      domLocator,
       getPanelUI: () => panelUI,
       getConfig: () => Config.deepClone(currentConfig)
     };

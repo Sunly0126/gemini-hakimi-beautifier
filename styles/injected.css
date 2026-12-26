@@ -24,6 +24,39 @@
   --ghb-sidebar-blur: none;
   --ghb-sidebar-border: transparent;
   --ghb-sidebar-hover: rgba(0, 0, 0, 0.05);
+
+  /* 输入框美学边框与质感变量（阶段 2） */
+  --ghb-input-bg: transparent;
+  --ghb-input-blur: none;
+  --ghb-input-radius: 24px;
+  --ghb-input-glow-alpha: 0.28;
+  --ghb-input-glow-spread: 18px;
+}
+
+/* CSS Houdini @property：驱动星光流光边框平滑旋转，完全无需 overflow: hidden */
+@property --ghb-border-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes ghb-starlight-spin {
+  from {
+    --ghb-border-angle: 0deg;
+  }
+  to {
+    --ghb-border-angle: 360deg;
+  }
+}
+
+@keyframes ghb-morandi-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 /* ==========================================================================
@@ -360,27 +393,27 @@ html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] side-navigation-c
 }
 
 /* ==========================================================================
-   6. 清除聊天区域底部残留的原生白色渐变雾层（不触碰输入框本体与定位）
+   6. 清除聊天区域底部残留的原生白色渐变雾层（排除已标记的 .ghb-input-card，避免覆盖边框）
    ========================================================================== */
 
-html.ghb-bg-active .bottom-container,
-html.ghb-bg-active .bottom-container::before,
-html.ghb-bg-active .bottom-container::after,
-html.ghb-bg-active input-container,
-html.ghb-bg-active input-container::before,
-html.ghb-bg-active input-container::after,
-html.ghb-bg-active .input-area-container,
-html.ghb-bg-active .input-area-container::before,
-html.ghb-bg-active .input-area-container::after,
+html.ghb-bg-active .bottom-container:not(.ghb-input-card),
+html.ghb-bg-active .bottom-container:not(.ghb-input-card)::before,
+html.ghb-bg-active .bottom-container:not(.ghb-input-card)::after,
+html.ghb-bg-active input-container:not(.ghb-input-card),
+html.ghb-bg-active input-container:not(.ghb-input-card)::before,
+html.ghb-bg-active input-container:not(.ghb-input-card)::after,
+html.ghb-bg-active .input-area-container:not(.ghb-input-card),
+html.ghb-bg-active .input-area-container:not(.ghb-input-card)::before,
+html.ghb-bg-active .input-area-container:not(.ghb-input-card)::after,
 html.ghb-bg-active .input-gradient,
 html.ghb-bg-active .input-gradient::before,
 html.ghb-bg-active .input-gradient::after,
 html.ghb-bg-active .gradient-container,
 html.ghb-bg-active .gradient-overlay,
 html.ghb-bg-active .bottom-gradient,
-html.ghb-bg-active bard-input-area,
-html.ghb-bg-active bard-input-area::before,
-html.ghb-bg-active bard-input-area::after,
+html.ghb-bg-active bard-input-area:not(.ghb-input-card),
+html.ghb-bg-active bard-input-area:not(.ghb-input-card)::before,
+html.ghb-bg-active bard-input-area:not(.ghb-input-card)::after,
 html.ghb-bg-active chat-window::after,
 html.ghb-bg-active chat-window-content::after,
 html.ghb-bg-active .chat-history-scroll-container::after,
@@ -392,7 +425,153 @@ html.ghb-bg-active infinite-scroller::after {
 }
 
 /* ==========================================================================
-   7. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
+   7. 阶段 2：输入框美学边框与质感（严禁设置 overflow: hidden，彻底防弹窗/贴图裁切）
+   ========================================================================== */
+
+html.ghb-input-active .ghb-input-card.ghb-input-rel {
+  position: relative !important;
+}
+
+html.ghb-input-active .ghb-input-card {
+  background-color: var(--ghb-input-bg) !important;
+  background-image: none !important;
+  backdrop-filter: var(--ghb-input-blur) !important;
+  -webkit-backdrop-filter: var(--ghb-input-blur) !important;
+  border-radius: var(--ghb-input-radius) !important;
+  border-color: transparent !important;
+  isolation: isolate;
+  transition:
+    background-color 0.2s ease,
+    border-radius 0.16s ease,
+    box-shadow 0.25s ease;
+}
+
+/* 若卡片内存在直接包裹壳体携带原生实色背景，温和透出卡片毛玻璃底色，但不影响按钮与弹窗 */
+html.ghb-input-active .ghb-input-card > .text-input-field,
+html.ghb-input-active .ghb-input-card > .input-area-container,
+html.ghb-input-active .ghb-input-card > fieldset {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  border-radius: inherit !important;
+}
+
+/* 镂空描边伪元素基础层：严格贴合动态圆角与高度，pointer-events: none 绝不阻挡点击 */
+html.ghb-input-active .ghb-input-card::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: -1.5px !important;
+  border-radius: calc(var(--ghb-input-radius) + 1.5px) !important;
+  padding: 2px !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0) !important;
+  -webkit-mask-composite: xor !important;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0) !important;
+  mask-composite: exclude !important;
+  transition: opacity 0.24s ease, filter 0.24s ease;
+}
+
+/* ---- 风格 1：starlight（星光流光渐变边框：#7C83FD -> #B784F7 -> #F4A7D6） ---- */
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card {
+  box-shadow:
+    0 6px var(--ghb-input-glow-spread) rgba(124, 131, 253, var(--ghb-input-glow-alpha)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(244, 167, 214, calc(var(--ghb-input-glow-alpha) * 0.72)) !important;
+}
+
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card::before {
+  background: conic-gradient(
+    from var(--ghb-border-angle),
+    #7C83FD 0deg,
+    #B784F7 115deg,
+    #F4A7D6 225deg,
+    #9BA5FF 305deg,
+    #7C83FD 360deg
+  ) !important;
+  opacity: 0.9;
+  animation: ghb-starlight-spin 6.8s linear infinite !important;
+}
+
+/* 聚焦或打字态：星光流光柔和提速并轻微增强光效 */
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within,
+html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card {
+  box-shadow:
+    0 8px calc(var(--ghb-input-glow-spread) * 1.25) rgba(124, 131, 253, calc(var(--ghb-input-glow-alpha) * 1.28)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(244, 167, 214, calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
+}
+
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within::before,
+html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card::before {
+  opacity: 1;
+  filter: brightness(1.08);
+  animation-duration: 3.8s !important;
+}
+
+/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光，偏护眼不刺眼） ---- */
+html.ghb-input-active.ghb-input-style-morandi .ghb-input-card {
+  box-shadow:
+    0 5px var(--ghb-input-glow-spread) rgba(143, 176, 158, calc(var(--ghb-input-glow-alpha) * 0.95)),
+    0 0 calc(var(--ghb-input-glow-spread) * 0.95) rgba(164, 178, 192, calc(var(--ghb-input-glow-alpha) * 0.65)) !important;
+}
+
+html.ghb-input-active.ghb-input-style-morandi .ghb-input-card::before {
+  padding: 1.8px !important;
+  background: linear-gradient(
+    135deg,
+    #8FB09E 0%,
+    #A2B4C2 48%,
+    #D1C7B7 100%
+  ) !important;
+  animation: ghb-morandi-breathe 4.8s ease-in-out infinite !important;
+}
+
+html.ghb-input-active.ghb-input-style-morandi .ghb-input-card:focus-within,
+html.ghb-input-active.ghb-input-style-morandi[data-ghb-ai-state="typing"] .ghb-input-card {
+  box-shadow:
+    0 7px calc(var(--ghb-input-glow-spread) * 1.18) rgba(143, 176, 158, calc(var(--ghb-input-glow-alpha) * 1.18)),
+    0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(209, 199, 183, calc(var(--ghb-input-glow-alpha) * 0.8)) !important;
+}
+
+/* ---- 风格 3：glass（极简毛玻璃细边，通透轻盈） ---- */
+html.ghb-input-active.ghb-input-style-glass .ghb-input-card {
+  box-shadow:
+    0 6px var(--ghb-input-glow-spread) rgba(15, 23, 34, calc(var(--ghb-input-glow-alpha) * 0.42)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+}
+
+html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="light"] .ghb-input-card::before {
+  padding: 1.25px !important;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(214, 224, 232, 0.52) 55%,
+    rgba(255, 255, 255, 0.78) 100%
+  ) !important;
+  opacity: 0.95;
+}
+
+html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-input-card::before {
+  padding: 1.25px !important;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 55%,
+    rgba(210, 226, 240, 0.28) 100%
+  ) !important;
+  opacity: 0.95;
+}
+
+html.ghb-input-active.ghb-input-style-glass .ghb-input-card:focus-within::before,
+html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-input-card::before {
+  opacity: 1;
+  filter: brightness(1.12);
+}
+
+/* ==========================================================================
+   8. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
    ========================================================================== */
 
 html.ghb-bg-active .cdk-overlay-container,

@@ -852,7 +852,10 @@
       this._dragState = null;
       this._boundResizeHandler = () => this._applyFabPosition();
 
-      /** 预留模块渲染器注册表，方便阶段 2~4 增量挂载新分区 */
+      // 阶段 2 输入框定位与 AI 状态诊断快照（仅用于面板状态展示）
+      this._locatorInfo = { located: false, rect: null, state: 'idle' };
+
+      /** 预留模块渲染器注册表，方便阶段 3/4 增量挂载新分区 */
       this._sectionRenderers = new Map();
     }
 
@@ -959,6 +962,23 @@
         `
       ).join('');
 
+      const inputStylesHtml = Config.INPUT_BOX_STYLES.map(
+        (item) => `
+          <button
+            type="button"
+            class="ghb-preset-btn"
+            data-ghb-input-style="${item.id}"
+            title="${item.desc}"
+          >
+            <span class="ghb-swatch" style="background:${item.preview};"></span>
+            <span class="ghb-preset-info">
+              <span class="ghb-preset-name">${item.name}</span>
+              <span class="ghb-preset-hex">${item.id}</span>
+            </span>
+          </button>
+        `
+      ).join('');
+
       wrapper.innerHTML = `
         <!-- 磨砂玻璃设置抽屉 -->
         <aside class="ghb-drawer" id="ghb-drawer" role="dialog" aria-label="Gemini Hakimi Beautifier 设置面板" aria-hidden="true">
@@ -967,7 +987,7 @@
               <div class="ghb-brand-icon">${PAW_STAR_SVG}</div>
               <div class="ghb-brand-text">
                 <span class="ghb-title">Hakimi Beautifier</span>
-                <span class="ghb-subtitle">纯前端视觉美化 · 阶段 1/4</span>
+                <span class="ghb-subtitle">纯前端视觉美化 · 阶段 2/4</span>
               </div>
             </div>
             <div class="ghb-header-actions">
@@ -1261,7 +1281,97 @@
               </div>
             </section>
 
-            <!-- 预留分区占位容器（阶段 2：输入框 / 阶段 3~4：小桌宠） -->
+            <!-- 分区 2：输入框美化（阶段 2） -->
+            <section id="ghb-section-inputBox" data-ghb-section="inputBox" class="ghb-hidden" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="ghb-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">输入框美学边框</div>
+                    <div class="ghb-card-desc">镂空描边零裁切，自适应居中态、吸底态与多行贴图展开</div>
+                  </div>
+                </div>
+
+                <div class="ghb-presets">${inputStylesHtml}</div>
+                <div class="ghb-notice" id="ghb-input-style-desc">
+                  蓝紫→薰衣草→星粉柔和环绕流动，聚焦打字时光效微增强
+                </div>
+              </div>
+
+              <div class="ghb-card" id="ghb-input-params-card">
+                <div class="ghb-card-head">
+                  <div>
+                    <div class="ghb-card-title">质感与光效参数</div>
+                    <div class="ghb-card-desc">调节背景通透度、毛玻璃模糊、圆角与外发光强度</div>
+                  </div>
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-input-bg-opacity">输入框背景不透明度</label>
+                    <span class="ghb-value" id="ghb-input-bg-opacity-val">78%</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-input-bg-opacity"
+                    type="range"
+                    min="${Config.LIMITS.inputBgOpacity.min}"
+                    max="${Config.LIMITS.inputBgOpacity.max}"
+                    step="1"
+                  />
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-input-blur">输入框毛玻璃模糊度</label>
+                    <span class="ghb-value" id="ghb-input-blur-val">14px</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-input-blur"
+                    type="range"
+                    min="${Config.LIMITS.inputBlurPx.min}"
+                    max="${Config.LIMITS.inputBlurPx.max}"
+                    step="1"
+                  />
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-input-radius">输入框圆角弧度</label>
+                    <span class="ghb-value" id="ghb-input-radius-val">24px</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-input-radius"
+                    type="range"
+                    min="${Config.LIMITS.inputBorderRadius.min}"
+                    max="${Config.LIMITS.inputBorderRadius.max}"
+                    step="1"
+                  />
+                </div>
+
+                <div class="ghb-field">
+                  <div class="ghb-field-row">
+                    <label class="ghb-label" for="ghb-input-glow">边框发光强度</label>
+                    <span class="ghb-value" id="ghb-input-glow-val">55%</span>
+                  </div>
+                  <input
+                    class="ghb-range"
+                    id="ghb-input-glow"
+                    type="range"
+                    min="${Config.LIMITS.inputGlowIntensity.min}"
+                    max="${Config.LIMITS.inputGlowIntensity.max}"
+                    step="1"
+                  />
+                </div>
+              </div>
+
+              <div class="ghb-notice" id="ghb-locator-status">
+                定位监测：等待页面输入框就绪 · 状态 idle
+              </div>
+            </section>
+
+            <!-- 预留分区占位容器（阶段 3~4：小桌宠） -->
             <section id="ghb-section-placeholder" class="ghb-hidden"></section>
           </div>
 
@@ -1300,6 +1410,7 @@
         masterToggle: q('#ghb-master-toggle'),
         tabBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-tab]')),
         bgSection: q('#ghb-section-background'),
+        inputBoxSection: q('#ghb-section-inputBox'),
         placeholderSection: q('#ghb-section-placeholder'),
         eyeCareToggle: q('#ghb-eyecare-toggle'),
         eyeCareWarmthWrap: q('#ghb-eyecare-warmth-wrap'),
@@ -1346,6 +1457,18 @@
         sidebarOpacityWrap: q('#ghb-sidebar-opacity-wrap'),
         sidebarOpacity: q('#ghb-sidebar-opacity'),
         sidebarOpacityVal: q('#ghb-sidebar-opacity-val'),
+        inputStyleBtns: Array.from(this._shadow.querySelectorAll('[data-ghb-input-style]')),
+        inputStyleDesc: q('#ghb-input-style-desc'),
+        inputParamsCard: q('#ghb-input-params-card'),
+        inputBgOpacity: q('#ghb-input-bg-opacity'),
+        inputBgOpacityVal: q('#ghb-input-bg-opacity-val'),
+        inputBlur: q('#ghb-input-blur'),
+        inputBlurVal: q('#ghb-input-blur-val'),
+        inputRadius: q('#ghb-input-radius'),
+        inputRadiusVal: q('#ghb-input-radius-val'),
+        inputGlow: q('#ghb-input-glow'),
+        inputGlowVal: q('#ghb-input-glow-val'),
+        locatorStatus: q('#ghb-locator-status'),
         saveStatus: q('#ghb-save-status'),
         resetFabBtn: q('#ghb-reset-fab-btn'),
         resetBtn: q('#ghb-reset-btn')
@@ -1585,6 +1708,48 @@
         const val = Number(els.sidebarOpacity.value);
         this._commitUpdate((draft) => {
           draft.sidebar.opacity = val;
+        }, false);
+      });
+
+      // 输入框美化：4 种边框风格切换
+      els.inputStyleBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const styleId = btn.getAttribute('data-ghb-input-style');
+          this._commitUpdate((draft) => {
+            draft.inputBox.style = styleId;
+          }, true);
+        });
+      });
+
+      // 输入框背景不透明度（30% ~ 100%）
+      els.inputBgOpacity.addEventListener('input', () => {
+        const val = Number(els.inputBgOpacity.value);
+        this._commitUpdate((draft) => {
+          draft.inputBox.bgOpacity = val;
+        }, false);
+      });
+
+      // 输入框毛玻璃模糊度（0 ~ 24px）
+      els.inputBlur.addEventListener('input', () => {
+        const val = Number(els.inputBlur.value);
+        this._commitUpdate((draft) => {
+          draft.inputBox.blurPx = val;
+        }, false);
+      });
+
+      // 输入框圆角弧度（16 ~ 36px）
+      els.inputRadius.addEventListener('input', () => {
+        const val = Number(els.inputRadius.value);
+        this._commitUpdate((draft) => {
+          draft.inputBox.borderRadius = val;
+        }, false);
+      });
+
+      // 边框发光强度（0% ~ 100%）
+      els.inputGlow.addEventListener('input', () => {
+        const val = Number(els.inputGlow.value);
+        this._commitUpdate((draft) => {
+          draft.inputBox.glowIntensity = val;
         }, false);
       });
 
@@ -2032,11 +2197,64 @@
       els.sidebarOpacity.value = String(sb.opacity);
       els.sidebarOpacityVal.textContent = `${sb.opacity}%`;
 
+      // 输入框美化参数同步（阶段 2）
+      const ib = cfg.inputBox;
+      els.inputStyleBtns.forEach((btn) => {
+        btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-input-style') === ib.style);
+      });
+      const styleMeta = Config.INPUT_BOX_STYLES.find((item) => item.id === ib.style);
+      if (els.inputStyleDesc && styleMeta) {
+        els.inputStyleDesc.textContent = styleMeta.desc;
+      }
+      els.inputParamsCard.classList.toggle('ghb-field-disabled', ib.style === 'none');
+
+      els.inputBgOpacity.value = String(ib.bgOpacity);
+      els.inputBgOpacityVal.textContent = `${ib.bgOpacity}%`;
+
+      els.inputBlur.value = String(ib.blurPx);
+      els.inputBlurVal.textContent = `${ib.blurPx}px`;
+
+      els.inputRadius.value = String(ib.borderRadius);
+      els.inputRadiusVal.textContent = `${ib.borderRadius}px`;
+
+      els.inputGlow.value = String(ib.glowIntensity);
+      els.inputGlowVal.textContent = `${ib.glowIntensity}%`;
+
+      this._syncLocatorStatusUI();
       this._syncTabs();
     }
 
     /**
-     * 同步模块分区标签页显示（预留后续阶段增量扩展入口）
+     * 更新输入框定位与 AI 状态诊断显示
+     * @param {{ located?: boolean, rect?: { width: number, height: number } | null, state?: string }} patch
+     */
+    setLocatorStatus(patch) {
+      if (!patch || typeof patch !== 'object') return;
+      if (typeof patch.located === 'boolean') {
+        this._locatorInfo.located = patch.located;
+      }
+      if ('rect' in patch) {
+        this._locatorInfo.rect = patch.rect;
+      }
+      if (typeof patch.state === 'string') {
+        this._locatorInfo.state = patch.state;
+      }
+      this._syncLocatorStatusUI();
+    }
+
+    _syncLocatorStatusUI() {
+      const el = this._els.locatorStatus;
+      if (!el) return;
+      const { located, rect, state } = this._locatorInfo;
+      const locText =
+        located && rect
+          ? `已定位输入框（${Math.round(rect.width)}×${Math.round(rect.height)}px）`
+          : '等待页面输入框就绪';
+      el.textContent = `${locText} · 状态 ${state || 'idle'}`;
+    }
+
+    /**
+     * 同步模块分区标签页显示（阶段 1 护眼与背景 + 阶段 2 输入框美化 + 阶段 3/4 预留入口）
      */
     _syncTabs() {
       const els = this._els;
@@ -2044,13 +2262,14 @@
         btn.classList.toggle('ghb-active', btn.getAttribute('data-ghb-tab') === this._activeSection);
       });
 
-      if (this._activeSection === 'background') {
-        els.bgSection.classList.remove('ghb-hidden');
+      els.bgSection.classList.toggle('ghb-hidden', this._activeSection !== 'background');
+      els.inputBoxSection.classList.toggle('ghb-hidden', this._activeSection !== 'inputBox');
+
+      if (this._activeSection === 'background' || this._activeSection === 'inputBox') {
         els.placeholderSection.classList.add('ghb-hidden');
         return;
       }
 
-      els.bgSection.classList.add('ghb-hidden');
       els.placeholderSection.classList.remove('ghb-hidden');
 
       const sectionInfo = Config.PANEL_SECTIONS.find((s) => s.id === this._activeSection);

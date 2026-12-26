@@ -126,6 +126,34 @@
     })
   ]);
 
+  /** 4 种输入框美学边框风格定义 */
+  const INPUT_BOX_STYLES = Object.freeze([
+    Object.freeze({
+      id: 'starlight',
+      name: '星光流光',
+      desc: '蓝紫→薰衣草→星粉柔和环绕流动，聚焦打字时光效微增强',
+      preview: 'linear-gradient(135deg, #7C83FD 0%, #B784F7 52%, #F4A7D6 100%)'
+    }),
+    Object.freeze({
+      id: 'morandi',
+      name: '莫兰迪呼吸',
+      desc: '低饱和护眼柔雾渐变，缓慢呼吸发光不刺眼',
+      preview: 'linear-gradient(135deg, #8FB09E 0%, #9EB2C2 55%, #CFC6B6 100%)'
+    }),
+    Object.freeze({
+      id: 'glass',
+      name: '极简毛玻璃',
+      desc: '通透轻盈细边与微光高光，克制耐看',
+      preview: 'linear-gradient(135deg, rgba(255,255,255,0.75) 0%, rgba(210,224,230,0.45) 100%)'
+    }),
+    Object.freeze({
+      id: 'none',
+      name: '原生无特效',
+      desc: '保持 Gemini 原生输入框边框与质感',
+      preview: 'linear-gradient(135deg, #4b525c 0%, #2f343c 100%)'
+    })
+  ]);
+
   /** 各滑块参数范围常量 */
   const LIMITS = Object.freeze({
     blurPx: Object.freeze({ min: 0, max: 24 }),
@@ -133,10 +161,14 @@
     contentTransparency: Object.freeze({ min: 0, max: 100 }),
     eyeCareWarmth: Object.freeze({ min: 0, max: 40 }),
     gradientAngle: Object.freeze({ min: 0, max: 360 }),
-    sidebarOpacity: Object.freeze({ min: 10, max: 100 })
+    sidebarOpacity: Object.freeze({ min: 10, max: 100 }),
+    inputBgOpacity: Object.freeze({ min: 30, max: 100 }),
+    inputBlurPx: Object.freeze({ min: 0, max: 24 }),
+    inputBorderRadius: Object.freeze({ min: 16, max: 36 }),
+    inputGlowIntensity: Object.freeze({ min: 0, max: 100 })
   });
 
-  /** 面板模块注册表元信息（阶段 1 启用护眼与背景，预留后续阶段分模块入口） */
+  /** 面板模块注册表元信息（阶段 1 护眼与背景 + 阶段 2 输入框美化，预留阶段 3/4 小桌宠） */
   const PANEL_SECTIONS = Object.freeze([
     Object.freeze({
       id: 'background',
@@ -146,10 +178,9 @@
     }),
     Object.freeze({
       id: 'inputBox',
-      title: '输入框',
+      title: '输入框美化',
       stage: 2,
-      enabled: false,
-      placeholder: '阶段 2 扩展预留模块：输入框位置与外观调节'
+      enabled: true
     }),
     Object.freeze({
       id: 'pet',
@@ -219,8 +250,19 @@
       opacity: 68
     }),
 
-    /** 区块 3：预留给阶段 2 —— 输入框定位与样式 */
-    inputBox: Object.freeze({}),
+    /** 区块 3：阶段 2 —— 输入框美学边框与质感 */
+    inputBox: Object.freeze({
+      /** 边框风格：'none' | 'starlight'（默认） | 'morandi' | 'glass' */
+      style: 'starlight',
+      /** 输入框背景不透明度（30 ~ 100 %，默认 78%） */
+      bgOpacity: 78,
+      /** 输入框毛玻璃模糊度（0 ~ 24 px，默认 14px） */
+      blurPx: 14,
+      /** 输入框圆角弧度（16 ~ 36 px，默认 24px） */
+      borderRadius: 24,
+      /** 边框发光强度（0 ~ 100 %，默认 55%） */
+      glowIntensity: 55
+    }),
 
     /** 区块 4：预留给阶段 3/4 —— 桌宠模块 */
     pet: Object.freeze({})
@@ -401,10 +443,42 @@
       offsetY: clampNumber(rawFab.offsetY, 8, 10000, DEFAULT_FAB_POSITION.offsetY)
     };
 
-    // 透传预留区块（保持向后与未来阶段兼容）
-    if (raw.inputBox && typeof raw.inputBox === 'object') {
-      base.inputBox = deepClone(raw.inputBox);
+    // 规范化 inputBox 区块（阶段 2：输入框美学边框与质感）
+    const rawInput = raw.inputBox && typeof raw.inputBox === 'object' ? raw.inputBox : {};
+    if (
+      rawInput.style === 'none' ||
+      rawInput.style === 'starlight' ||
+      rawInput.style === 'morandi' ||
+      rawInput.style === 'glass'
+    ) {
+      base.inputBox.style = rawInput.style;
     }
+    base.inputBox.bgOpacity = clampNumber(
+      rawInput.bgOpacity,
+      LIMITS.inputBgOpacity.min,
+      LIMITS.inputBgOpacity.max,
+      base.inputBox.bgOpacity
+    );
+    base.inputBox.blurPx = clampNumber(
+      rawInput.blurPx,
+      LIMITS.inputBlurPx.min,
+      LIMITS.inputBlurPx.max,
+      base.inputBox.blurPx
+    );
+    base.inputBox.borderRadius = clampNumber(
+      rawInput.borderRadius,
+      LIMITS.inputBorderRadius.min,
+      LIMITS.inputBorderRadius.max,
+      base.inputBox.borderRadius
+    );
+    base.inputBox.glowIntensity = clampNumber(
+      rawInput.glowIntensity,
+      LIMITS.inputGlowIntensity.min,
+      LIMITS.inputGlowIntensity.max,
+      base.inputBox.glowIntensity
+    );
+
+    // 透传阶段 3/4 预留区块（保持未来阶段兼容）
     if (raw.pet && typeof raw.pet === 'object') {
       base.pet = deepClone(raw.pet);
     }
@@ -430,6 +504,7 @@
     EYE_CARE_PRESETS,
     EYE_CARE_GRADIENTS,
     SIDEBAR_PRESETS,
+    INPUT_BOX_STYLES,
     DEFAULT_FAB_POSITION,
     LIMITS,
     PANEL_SECTIONS,
