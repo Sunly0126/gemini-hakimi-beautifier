@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="ghb-bg-grad" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6F8F7D"/>
+      <stop offset="55%" stop-color="#4A6B62"/>
+      <stop offset="100%" stop-color="#2B3E47"/>
+    </linearGradient>
+    <linearGradient id="ghb-paw-grad" x1="36" y1="40" x2="92" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#DCE8DF"/>
+    </linearGradient>
+    <linearGradient id="ghb-star-grad" x1="86" y1="18" x2="106" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF6CC"/>
+      <stop offset="100%" stop-color="#F6C86E"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆角背景底板 -->
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#ghb-bg-grad)"/>
+  <rect x="11" y="11" width="106" height="106" rx="27" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- 四个小肉垫 -->
+  <ellipse cx="38" cy="57" rx="9" ry="12" transform="rotate(-18 38 57)" fill="url(#ghb-paw-grad)"/>
+  <ellipse cx="55" cy="44" rx="9.5" ry="13" transform="rotate(-6 55 44)" fill="url(#ghb-paw-grad)"/>
+  <ellipse cx="75" cy="45" rx="9.5" ry="13" transform="rotate(8 75 45)" fill="url(#ghb-paw-grad)"/>
+  <ellipse cx="91" cy="59" rx="9" ry="12" transform="rotate(20 91 59)" fill="url(#ghb-paw-grad)"/>
+  <!-- 主掌心肉垫 -->
+  <path d="M64 62C49.5 62 39 73 41 86C42.5 95.5 51.5 99 64 99C76.5 99 85.5 95.5 87 86C89 73 78.5 62 64 62Z" fill="url(#ghb-paw-grad)"/>
+  <!-- 右上星光装饰 -->
+  <path d="M97 19L100 28.5L109.5 31.5L100 34.5L97 44L94 34.5L84.5 31.5L94 28.5L97 19Z" fill="url(#ghb-star-grad)"/>
+</svg>

@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini Hakimi Beautifier",
+  "version": "0.1.0",
+  "description": "适配 Gemini 网页版的纯前端视觉增强与护眼美化扩展（护眼低蓝光滤镜、护眼纯色与本地自定义壁纸）。",
+  "permissions": [
+    "storage"
+  ],
+  "icons": {
+    "16": "assets/icon-16.png",
+    "48": "assets/icon-48.png",
+    "128": "assets/icon-128.png"
+  },
+  "action": {
+    "default_title": "Gemini Hakimi Beautifier",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "assets/icon-16.png",
+      "48": "assets/icon-48.png",
+      "128": "assets/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "css": [
+        "styles/injected.css"
+      ],
+      "js": [
+        "src/config.js",
+        "src/storage.js",
+        "src/theme-engine.js",
+        "src/panel-ui.js",
+        "src/content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

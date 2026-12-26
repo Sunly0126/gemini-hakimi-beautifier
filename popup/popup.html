@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Hakimi Beautifier</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 304px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(155deg, #1b2427 0%, #171c22 100%);
+      color: #f1f5f3;
+      padding: 14px;
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ghb-pop-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 12px;
+    }
+
+    .ghb-pop-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #6f8f7d, #2d4248);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+
+    .ghb-pop-logo svg {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+
+    .ghb-pop-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f5faf7;
+    }
+
+    .ghb-pop-sub {
+      font-size: 11px;
+      color: rgba(226, 236, 232, 0.62);
+      margin-top: 1px;
+    }
+
+    .ghb-pop-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+
+    .ghb-pop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .ghb-pop-row-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #f2f7f4;
+    }
+
+    .ghb-pop-row-desc {
+      font-size: 11px;
+      color: rgba(226, 236, 232, 0.58);
+      margin-top: 1px;
+    }
+
+    .ghb-switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      display: inline-block;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .ghb-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .ghb-switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .ghb-switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+      transition: transform 0.2s ease;
+    }
+
+    .ghb-switch input:checked + .ghb-switch-track {
+      background: #6da186;
+      border-color: rgba(164, 218, 188, 0.6);
+    }
+
+    .ghb-switch input:checked + .ghb-switch-track::after {
+      transform: translateX(16px);
+    }
+
+    .ghb-switch-warm input:checked + .ghb-switch-track {
+      background: #d99b4e;
+      border-color: rgba(248, 206, 134, 0.65);
+    }
+
+    .ghb-pop-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ghb-btn {
+      width: 100%;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: #f2f7f4;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .ghb-btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    .ghb-btn-primary {
+      background: linear-gradient(135deg, rgba(111, 159, 132, 0.52), rgba(74, 117, 104, 0.56));
+      border-color: rgba(154, 210, 178, 0.45);
+      color: #f3fbf6;
+    }
+
+    .ghb-btn-primary:hover {
+      background: linear-gradient(135deg, rgba(111, 159, 132, 0.68), rgba(74, 117, 104, 0.72));
+    }
+
+    .ghb-btn-danger {
+      background: rgba(214, 96, 96, 0.14);
+      border-color: rgba(235, 122, 122, 0.3);
+      color: #ffd5d5;
+    }
+
+    .ghb-btn-danger:hover {
+      background: rgba(214, 96, 96, 0.26);
+    }
+
+    .ghb-pop-tip {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(226, 236, 232, 0.78);
+      display: none;
+    }
+
+    .ghb-pop-tip.ghb-visible {
+      display: block;
+    }
+
+    .ghb-pop-tip.ghb-tip-ok {
+      background: rgba(109, 161, 134, 0.18);
+      color: #cdeed9;
+      border: 1px solid rgba(154, 210, 178, 0.28);
+    }
+
+    .ghb-pop-tip.ghb-tip-warn {
+      background: rgba(235, 175, 92, 0.16);
+      color: #fde3b4;
+      border: 1px solid rgba(245, 198, 120, 0.3);
+    }
+  </style>
+</head>
+<body>
+  <header class="ghb-pop-header">
+    <div class="ghb-pop-logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="19" cy="29" rx="4.6" ry="6.2" transform="rotate(-18 19 29)" fill="#F6FBF7"/>
+        <ellipse cx="27.5" cy="22" rx="4.8" ry="6.6" transform="rotate(-6 27.5 22)" fill="#F6FBF7"/>
+        <ellipse cx="37.5" cy="22.5" rx="4.8" ry="6.6" transform="rotate(8 37.5 22.5)" fill="#F6FBF7"/>
+        <ellipse cx="45.5" cy="29.5" rx="4.6" ry="6.2" transform="rotate(20 45.5 29.5)" fill="#F6FBF7"/>
+        <path d="M32 31C24.8 31 19.6 36.5 20.6 43C21.3 47.8 25.8 49.5 32 49.5C38.2 49.5 42.7 47.8 43.4 43C44.4 36.5 39.2 31 32 31Z" fill="#F6FBF7"/>
+        <path d="M49 9L50.6 13.8L55.4 15.4L50.6 17L49 21.8L47.4 17L42.6 15.4L47.4 13.8L49 9Z" fill="#F6C86E"/>
+      </svg>
+    </div>
+    <div>
+      <div class="ghb-pop-title">Gemini Hakimi Beautifier</div>
+      <div class="ghb-pop-sub" id="ghb-pop-summary">护眼与背景美化 · 阶段 1/4</div>
+    </div>
+  </header>
+
+  <section class="ghb-pop-list">
+    <div class="ghb-pop-row">
+      <div>
+        <div class="ghb-pop-row-title">美化总开关</div>
+        <div class="ghb-pop-row-desc" id="ghb-master-desc">控制所有视觉增强生效状态</div>
+      </div>
+      <label class="ghb-switch">
+        <input type="checkbox" id="ghb-pop-master" />
+        <span class="ghb-switch-track"></span>
+      </label>
+    </div>
+
+    <div class="ghb-pop-row">
+      <div>
+        <div class="ghb-pop-row-title">护眼模式快捷开关</div>
+        <div class="ghb-pop-row-desc" id="ghb-eyecare-desc">低蓝光暖色滤镜 · 暖度 18%</div>
+      </div>
+      <label class="ghb-switch ghb-switch-warm">
+        <input type="checkbox" id="ghb-pop-eyecare" />
+        <span class="ghb-switch-track"></span>
+      </label>
+    </div>
+  </section>
+
+  <section class="ghb-pop-actions">
+    <button type="button" class="ghb-btn ghb-btn-primary" id="ghb-pop-open-panel">打开页面设置面板</button>
+    <button type="button" class="ghb-btn" id="ghb-pop-reset-fab">重置悬浮球位置</button>
+    <button type="button" class="ghb-btn ghb-btn-danger" id="ghb-pop-reset">重置全部配置</button>
+  </section>
+
+  <div class="ghb-pop-tip" id="ghb-pop-tip" role="status" aria-live="polite"></div>
+
+  <script src="../src/config.js"></script>
+  <script src="../src/storage.js"></script>
+  <script src="./popup.js"></script>
+</body>
+</html>

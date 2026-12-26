@@ -1,0 +1,421 @@
+/**
+ * Gemini Hakimi Beautifier - 页面注入样式（阶段 1：背景、护眼、顶栏与侧边栏外观）
+ * 约束：
+ * 1. 所有扩展自定义类/ID/CSS 变量统一使用 ghb- 前缀。
+ * 2. 背景图、模糊层、护眼遮罩与柔光底衬统一铺满 100vw × 100vh（从 top: 0 开始），消除窄屏顶部割裂。
+ * 3. 区分宽屏右上角悬浮圆角毛玻璃胶囊与窄屏全宽顶栏；支持左侧侧边栏（收起态 + 展开态）毛玻璃/自定义色/原生三模式。
+ * 4. 绝不破坏 Gemini 原生弹窗、下拉菜单与代码块可读性。
+ */
+
+:root {
+  --ghb-bg-color: transparent;
+  --ghb-bg-gradient: none;
+  --ghb-bg-image: none;
+  --ghb-bg-blur: 0px;
+  --ghb-bg-scale: 1;
+  --ghb-overlay-color: rgba(14, 17, 24, 0);
+  --ghb-surface-rgb: 255, 255, 255;
+  --ghb-surface-alpha: 0;
+  --ghb-header-alpha: 0;
+  --ghb-eyecare-alpha: 0;
+
+  /* 侧边栏外观变量（收起态与展开态统一驱动） */
+  --ghb-sidebar-bg: transparent;
+  --ghb-sidebar-blur: none;
+  --ghb-sidebar-border: transparent;
+  --ghb-sidebar-hover: rgba(0, 0, 0, 0.05);
+}
+
+/* ==========================================================================
+   1. 底层背景全视口容器（挂载在 <html> 下，统一覆盖 top: 0 ~ 100vh）
+   ========================================================================== */
+
+#ghb-bg-layer {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+  background-color: var(--ghb-bg-color);
+  background-image: var(--ghb-bg-gradient);
+  background-repeat: no-repeat;
+  background-size: cover;
+  transition: background-color 0.22s ease;
+}
+
+html.ghb-bg-active #ghb-bg-layer {
+  display: block;
+}
+
+/* 背景图层与模糊层：统一全视口 fixed 覆盖 */
+#ghb-bg-layer .ghb-bg-image {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-image: var(--ghb-bg-image);
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(var(--ghb-bg-blur));
+  transform: scale(var(--ghb-bg-scale));
+  transform-origin: center center;
+  will-change: filter, transform;
+  opacity: 0;
+  transition: opacity 0.24s ease, filter 0.16s ease, transform 0.16s ease;
+}
+
+html.ghb-bg-mode-image #ghb-bg-layer .ghb-bg-image {
+  opacity: 1;
+}
+
+/* 护眼压暗 / 柔光遮罩层：统一全视口 fixed 覆盖，绝不在顶栏处断层 */
+#ghb-bg-layer .ghb-bg-overlay {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--ghb-overlay-color);
+  transition: background-color 0.2s ease;
+}
+
+/* 壁纸模式主内容区背景通透度统一底衬（仅 image 模式生效，全视口连续无割裂） */
+#ghb-bg-layer .ghb-bg-surface {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(var(--ghb-surface-rgb), var(--ghb-surface-alpha));
+  transition: background-color 0.18s ease;
+}
+
+/* ==========================================================================
+   2. 独立顶层护眼低蓝光暖色滤镜层（任意背景模式均可独立叠加）
+   ========================================================================== */
+
+#ghb-eyecare-layer {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2147483640;
+  pointer-events: none;
+  display: none;
+  mix-blend-mode: multiply;
+  background-color: rgba(255, 198, 126, var(--ghb-eyecare-alpha));
+  transition: background-color 0.18s ease;
+}
+
+html.ghb-eyecare-active #ghb-eyecare-layer {
+  display: block;
+}
+
+/* ==========================================================================
+   3. Gemini 主画布透明融合（全视口连续过渡，避免顶部横条割裂）
+   ========================================================================== */
+
+html.ghb-bg-active {
+  position: relative;
+  z-index: 0;
+  background: transparent !important;
+}
+
+html.ghb-bg-active[data-ghb-page-theme="dark"] {
+  --ghb-surface-rgb: 22, 25, 32;
+}
+
+html.ghb-bg-active[data-ghb-page-theme="light"] {
+  --ghb-surface-rgb: 255, 255, 255;
+}
+
+/* 主画布与聊天滚动容器统一透出底层全视口背景 */
+html.ghb-bg-active body,
+html.ghb-bg-active chat-app,
+html.ghb-bg-active bard-sidenav-container,
+html.ghb-bg-active mat-sidenav-container,
+html.ghb-bg-active mat-sidenav-content,
+html.ghb-bg-active .mat-drawer-container,
+html.ghb-bg-active .mat-drawer-content,
+html.ghb-bg-active chat-window,
+html.ghb-bg-active chat-window-content,
+html.ghb-bg-active main,
+html.ghb-bg-active .chat-container,
+html.ghb-bg-active .chat-history-scroll-container,
+html.ghb-bg-active infinite-scroller {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* ==========================================================================
+   4. 顶部栏与右上角操作区：宽屏悬浮圆角毛玻璃胶囊 vs 窄屏全宽毛玻璃过渡
+   ========================================================================== */
+
+html.ghb-bg-active header,
+html.ghb-bg-active bard-header,
+html.ghb-bg-active top-bar-actions,
+html.ghb-bg-active .top-bar-container,
+html.ghb-bg-active .mobile-header,
+html.ghb-bg-active .desktop-ogb-buffer,
+html.ghb-bg-active .boqOnegoogleliteOgbOneGoogleBar,
+html.ghb-bg-active mobile-controls {
+  border-bottom: none !important;
+  box-shadow: none !important;
+  background-image: none !important;
+}
+
+/* 纯纯色 / 渐变色模式：顶部栏与右上角容器保持全透明无边框，全屏均匀无割裂 */
+html.ghb-bg-mode-solid header,
+html.ghb-bg-mode-solid bard-header,
+html.ghb-bg-mode-solid top-bar-actions,
+html.ghb-bg-mode-solid .top-bar-container,
+html.ghb-bg-mode-solid .mobile-header,
+html.ghb-bg-mode-solid .desktop-ogb-buffer,
+html.ghb-bg-mode-solid .boqOnegoogleliteOgbOneGoogleBar,
+html.ghb-bg-mode-solid mobile-controls {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 宽屏模式（>= 960px）：全宽父顶栏透明，仅将右上角 Share + ⋮ 容器美化为悬浮圆角毛玻璃胶囊 */
+@media (min-width: 960px) {
+  html.ghb-bg-mode-image header,
+  html.ghb-bg-mode-image bard-header,
+  html.ghb-bg-mode-image .top-bar-container,
+  html.ghb-bg-mode-image .desktop-ogb-buffer,
+  html.ghb-bg-mode-image .boqOnegoogleliteOgbOneGoogleBar {
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  /* 右上角 Share + ⋮ 悬浮圆角毛玻璃卡片（避免贴死边缘直角灰色块） */
+  html.ghb-bg-mode-image top-bar-actions {
+    border-radius: 18px !important;
+    margin: 10px 14px 0 0 !important;
+    padding: 4px 8px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: fit-content !important;
+    backdrop-filter: blur(12px) saturate(135%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  html.ghb-bg-mode-image[data-ghb-page-theme="light"] top-bar-actions {
+    background-color: rgba(255, 255, 255, 0.52) !important;
+    border: 1px solid rgba(255, 255, 255, 0.58) !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 32, 0.08) !important;
+  }
+
+  html.ghb-bg-mode-image[data-ghb-page-theme="dark"] top-bar-actions {
+    background-color: rgba(30, 32, 40, 0.55) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
+  }
+
+  /* 防止胶囊内子容器叠加双重毛玻璃框 */
+  html.ghb-bg-mode-image top-bar-actions header,
+  html.ghb-bg-mode-image top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* 窄屏 / 移动端布局（< 960px）：全宽顶栏铺满顶部平滑半透明毛玻璃融合 */
+@media (max-width: 959px) {
+  html.ghb-bg-mode-image header,
+  html.ghb-bg-mode-image bard-header,
+  html.ghb-bg-mode-image .top-bar-container,
+  html.ghb-bg-mode-image .mobile-header,
+  html.ghb-bg-mode-image .desktop-ogb-buffer,
+  html.ghb-bg-mode-image mobile-controls {
+    background-color: rgba(var(--ghb-surface-rgb), var(--ghb-header-alpha)) !important;
+    backdrop-filter: blur(12px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(125%) !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* 窄屏下内部操作条透明，避免与全宽顶栏重叠成双层色块 */
+  html.ghb-bg-mode-image top-bar-actions,
+  html.ghb-bg-mode-image .boqOnegoogleliteOgbOneGoogleBar {
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+}
+
+/* ==========================================================================
+   5. 左侧侧边栏外观（同时覆盖收起态窄图标条与展开态完整抽屉）
+   ========================================================================== */
+
+/* 侧边栏外层宿主：承载毛玻璃/自定义背景与极淡半透明分隔线，仅在侧边栏作用域覆写局部底色变量 */
+html.ghb-sidebar-active bard-sidenav,
+html.ghb-sidebar-active mat-sidenav,
+html.ghb-sidebar-active .mat-drawer,
+html.ghb-sidebar-active side-navigation-v2 {
+  background-color: var(--ghb-sidebar-bg) !important;
+  background-image: none !important;
+  backdrop-filter: var(--ghb-sidebar-blur) !important;
+  -webkit-backdrop-filter: var(--ghb-sidebar-blur) !important;
+  border-right: 1px solid var(--ghb-sidebar-border) !important;
+  box-shadow: none !important;
+  --mat-sidenav-container-background-color: transparent !important;
+  --mat-sidenav-container-divider-color: var(--ghb-sidebar-border) !important;
+  --bard-color-sidenav-background: transparent !important;
+  --gem-sys-color--surface-container: transparent !important;
+  --gem-sys-color--surface-container-low: transparent !important;
+  --gem-sys-color--surface-container-lowest: transparent !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+/* 侧边栏内部结构容器（收起态窄条 + 展开态列表 + 底部设置与头像区）：全部透出宿主底色，消灭原生纯白块 */
+html.ghb-sidebar-active bard-sidenav .mat-drawer-inner-container,
+html.ghb-sidebar-active mat-sidenav .mat-drawer-inner-container,
+html.ghb-sidebar-active .mat-drawer .mat-drawer-inner-container,
+html.ghb-sidebar-active side-navigation-content,
+html.ghb-sidebar-active .sidenav-with-history-container,
+html.ghb-sidebar-active .side-nav-container,
+html.ghb-sidebar-active .side-nav-menu-container,
+html.ghb-sidebar-active .side-nav-action-button-container,
+html.ghb-sidebar-active .sidenav-top-container,
+html.ghb-sidebar-active .sidenav-bottom-container,
+html.ghb-sidebar-active .overflow-container,
+html.ghb-sidebar-active .rail-container,
+html.ghb-sidebar-active .collapsed-sidenav,
+html.ghb-sidebar-active .sidenav-collapsed,
+html.ghb-sidebar-active side-nav-rail,
+html.ghb-sidebar-active desktop-controls,
+html.ghb-sidebar-active .desktop-controls,
+html.ghb-sidebar-active conversations-list,
+html.ghb-sidebar-active conversation-list,
+html.ghb-sidebar-active .gems-list-container,
+html.ghb-sidebar-active .location-footer,
+html.ghb-sidebar-active .sidenav-footer,
+html.ghb-sidebar-active .bottom-section,
+html.ghb-sidebar-active bard-sidenav .bottom-container {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* 侧边栏交互项柔和悬停/选中高亮，保障清晰可读且不遮挡点击 */
+html.ghb-sidebar-active bard-sidenav a:hover,
+html.ghb-sidebar-active bard-sidenav [role="button"]:hover,
+html.ghb-sidebar-active bard-sidenav .conversation:hover,
+html.ghb-sidebar-active bard-sidenav .selected,
+html.ghb-sidebar-active side-navigation-content a:hover,
+html.ghb-sidebar-active side-navigation-content [role="button"]:hover {
+  background-color: var(--ghb-sidebar-hover);
+}
+
+/* 跨明暗反差保护：例如在浅色 Gemini 下选用深色自定义侧边栏（如深夜柔炭），或反之 */
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] mat-sidenav,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] side-navigation-content {
+  color: #edf1f5 !important;
+  --gem-sys-color--on-surface: #edf1f5 !important;
+  --gem-sys-color--on-surface-variant: #c2cad4 !important;
+}
+
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav mat-icon,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] bard-sidenav svg,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="light-text"] side-navigation-content mat-icon {
+  color: #e3e9f0 !important;
+}
+
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] mat-sidenav,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] side-navigation-content {
+  color: #1f2429 !important;
+  --gem-sys-color--on-surface: #1f2429 !important;
+  --gem-sys-color--on-surface-variant: #4c5560 !important;
+}
+
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav mat-icon,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] bard-sidenav svg,
+html.ghb-sidebar-active[data-ghb-sidebar-contrast="dark-text"] side-navigation-content mat-icon {
+  color: #2f3740 !important;
+}
+
+/* ==========================================================================
+   6. 清除聊天区域底部残留的原生白色渐变雾层（不触碰输入框本体与定位）
+   ========================================================================== */
+
+html.ghb-bg-active .bottom-container,
+html.ghb-bg-active .bottom-container::before,
+html.ghb-bg-active .bottom-container::after,
+html.ghb-bg-active input-container,
+html.ghb-bg-active input-container::before,
+html.ghb-bg-active input-container::after,
+html.ghb-bg-active .input-area-container,
+html.ghb-bg-active .input-area-container::before,
+html.ghb-bg-active .input-area-container::after,
+html.ghb-bg-active .input-gradient,
+html.ghb-bg-active .input-gradient::before,
+html.ghb-bg-active .input-gradient::after,
+html.ghb-bg-active .gradient-container,
+html.ghb-bg-active .gradient-overlay,
+html.ghb-bg-active .bottom-gradient,
+html.ghb-bg-active bard-input-area,
+html.ghb-bg-active bard-input-area::before,
+html.ghb-bg-active bard-input-area::after,
+html.ghb-bg-active chat-window::after,
+html.ghb-bg-active chat-window-content::after,
+html.ghb-bg-active .chat-history-scroll-container::after,
+html.ghb-bg-active infinite-scroller::after {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* ==========================================================================
+   7. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
+   ========================================================================== */
+
+html.ghb-bg-active .cdk-overlay-container,
+html.ghb-bg-active .cdk-overlay-pane,
+html.ghb-bg-active .mat-mdc-menu-panel,
+html.ghb-bg-active .mat-mdc-dialog-container,
+html.ghb-bg-active .mat-mdc-select-panel,
+html.ghb-bg-active mat-dialog-container,
+html.ghb-bg-active [role="dialog"],
+html.ghb-bg-active [role="menu"],
+html.ghb-bg-active [role="listbox"],
+html.ghb-bg-active [role="tooltip"],
+html.ghb-bg-active code-block,
+html.ghb-bg-active .code-block,
+html.ghb-bg-active pre {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Shadow DOM 设置面板宿主 */
+#ghb-ui-host {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483645;
+  pointer-events: none;
+}
