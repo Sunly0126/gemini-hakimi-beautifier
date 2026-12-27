@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gemini Hakimi Beautifier",
-  "version": "1.0.0",
-  "description": "适配 Gemini 网页版的纯本地视觉增强与护眼美化扩展：暖光护眼、四模式背景与高对比侧边栏、代码块高亮、输入框特效、多源桌宠、本地额度微条与长对话导航目录。",
+  "version": "1.0.1",
+  "description": "适配 Gemini 网页版的纯本地视觉增强与护眼美化扩展：暖光护眼、四模式背景与高对比侧边栏、代码块高亮、输入框特效、多源桌宠与长对话导航目录。",
   "permissions": [
     "storage"
   ],

@@ -98,10 +98,13 @@
       this._inputBoxStyle = 'starlight';
       this._configRadius = 24;
       this._interactionState = 'idle';
+      this._pageActive = true;
 
       // 输入框目标与几何缓存
       this._inputEl = null;
       this._inputRect = null;
+      this._cachedStyleSnapshot = null;
+      this._lastAnchorVerifyAt = 0;
       this._stageW = 0;
       this._stageH = 0;
       this._dpr = 1;
@@ -234,6 +237,11 @@
       this._particles = [];
       this._motionExtras = {};
       this._burstParticles = [];
+      if (!this._enabled) {
+        this._inputEl = null;
+        this._inputRect = null;
+        this._cachedStyleSnapshot = null;
+      }
       this._stageW = 0;
       this._stageH = 0;
       this._lastGeometryKey = '';
@@ -272,6 +280,51 @@
     }
 
     /**
+     * 切换标准聊天页 / 非聊天子页（图片与风格画廊等）激活状态：
+     * 非聊天页立即停止画布循环与后台轮询，隐藏并清空输入框特效锚点，彻底杜绝浮空与空转。
+     * @param {boolean} active
+     */
+    setPageActive(active) {
+      const next = Boolean(active);
+      if (next === this._pageActive) return;
+      this._pageActive = next;
+
+      if (!next) {
+        this._hideAndResetAnchor();
+        this._stopAccumPoll();
+        return;
+      }
+
+      if (this._enabled && this._theme) {
+        this._mountStage();
+        this._stageEl.setAttribute('data-ghb-fx-theme', this._themeId);
+        this._refreshToneDetection(true);
+        const ready = this._syncStageGeometry(true);
+        if (ready) {
+          this._syncParticleCount();
+          this._flushStaticLayers(performance.now() / 1000);
+        }
+        this._syncLoopState();
+      }
+    }
+
+    /**
+     * 立即隐藏特效舞台、清空旧几何锚点并停止动画循环（杜绝路由切换或输入框卸载后旧坐标悬空渲染）
+     */
+    _hideAndResetAnchor() {
+      this._stopLoop();
+      this._inputEl = null;
+      this._inputRect = null;
+      this._cachedStyleSnapshot = null;
+      this._stageW = 0;
+      this._stageH = 0;
+      this._lastGeometryKey = '';
+      if (this._stageEl) {
+        this._stageEl.style.display = 'none';
+      }
+    }
+
+    /**
      * 应用最新配置（数据驱动加载对应主题；关闭时彻底卸载零开销）
      * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
      */
@@ -294,6 +347,12 @@
       const isActive = this._enabled && Boolean(this._theme);
       if (!isActive) {
         this._unmountStage();
+        return;
+      }
+
+      if (!this._pageActive) {
+        this._hideAndResetAnchor();
+        this._stopAccumPoll();
         return;
       }
 
@@ -337,26 +396,41 @@
     }
 
     /**
-     * 同步来自 DomLocator 的输入框元素与坐标快照（实时贴合坐标与 border-radius）
+     * 同步来自 DomLocator 的输入框元素、坐标与预读样式快照（零强制回流；失效时立即隐藏重置防悬空）
      * @param {HTMLElement | null} element
      * @param {{ top: number, right: number, bottom: number, left: number, width: number, height: number } | null} rect
+     * @param {{ borderRadiusNum?: number, borderRadiusCss?: string, surfaceIsLight?: boolean | null } | null} [styleSnapshot]
      */
-    setInputBox(element, rect) {
+    setInputBox(element, rect, styleSnapshot) {
+      if (
+        !this._pageActive ||
+        !(element instanceof HTMLElement) ||
+        !element.isConnected ||
+        !rect ||
+        rect.width < 80 ||
+        rect.height < 36
+      ) {
+        this._hideAndResetAnchor();
+        return;
+      }
+
       const prevW = this._stageW;
       const elChanged = element !== this._inputEl;
-      this._inputEl = element instanceof HTMLElement ? element : null;
-      this._inputRect = rect ? { ...rect } : null;
+      this._inputEl = element;
+      this._inputRect = { ...rect };
+      this._cachedStyleSnapshot = styleSnapshot ? { ...styleSnapshot } : null;
+      this._lastAnchorVerifyAt = performance.now();
 
       if (!this._enabled || !this._theme) return;
 
       this._mountStage();
-      if (elChanged) {
+      if (elChanged || styleSnapshot) {
         this._refreshToneDetection(true);
       }
 
       const ready = this._syncStageGeometry(elChanged);
       if (!ready) {
-        this._stopLoop();
+        this._hideAndResetAnchor();
         return;
       }
 
@@ -457,9 +531,14 @@
         }
       }
 
-      // 2. 输入框自身表面明暗（作用于第 2 层内角与第 3 层细边框）
+      // 2. 输入框自身表面明暗（优先使用 DomLocator 在 rAF Read 阶段预读的快照，避免交替读写）
       let surfaceLight = backdropLight;
-      if (this._inputEl && this._inputEl.isConnected) {
+      if (
+        this._cachedStyleSnapshot &&
+        typeof this._cachedStyleSnapshot.surfaceIsLight === 'boolean'
+      ) {
+        surfaceLight = this._cachedStyleSnapshot.surfaceIsLight;
+      } else if (this._inputEl && this._inputEl.isConnected) {
         try {
           const bgColor = global.getComputedStyle(this._inputEl).backgroundColor;
           const parsed = parseRgba(bgColor);
@@ -484,9 +563,20 @@
     }
 
     /**
-     * 读取输入框实时圆角（确保第 2 层内部边角层与第 3 层细边框严丝合缝贴合圆角）
+     * 读取输入框实时圆角（优先消费 DomLocator 批量预读的快照，零同步回流）
      */
     _readInputBorderRadius() {
+      if (
+        this._cachedStyleSnapshot &&
+        typeof this._cachedStyleSnapshot.borderRadiusCss === 'string' &&
+        Number.isFinite(this._cachedStyleSnapshot.borderRadiusNum)
+      ) {
+        return {
+          radiusCss: this._cachedStyleSnapshot.borderRadiusCss,
+          radiusNum: this._cachedStyleSnapshot.borderRadiusNum
+        };
+      }
+
       let radiusCss = `${this._configRadius}px`;
       let radiusNum = this._configRadius;
 
@@ -631,7 +721,11 @@
     _startAccumPoll() {
       if (this._accumPollTimer !== null) return;
       this._accumPollTimer = setInterval(() => {
-        if (document.visibilityState === 'hidden') return;
+        if (document.visibilityState === 'hidden' || !this._pageActive) return;
+        if (!this._inputEl || !this._inputEl.isConnected) {
+          this._hideAndResetAnchor();
+          return;
+        }
         this._refreshToneDetection(false);
         this._refreshConversationAccumulation(false);
         if (this._stageW >= 80 && (this._cornersDirty || this._topRimDirty || this._rimDirty)) {
@@ -740,8 +834,10 @@
     _syncLoopState() {
       const shouldRun =
         this._enabled &&
+        this._pageActive &&
         Boolean(this._theme) &&
         Boolean(this._stageEl) &&
+        Boolean(this._inputEl && this._inputEl.isConnected) &&
         this._stageW >= 80 &&
         document.visibilityState !== 'hidden';
 
@@ -772,6 +868,7 @@
 
       if (
         !this._enabled ||
+        !this._pageActive ||
         !this._theme ||
         !this._stageEl ||
         this._stageW < 80 ||
@@ -780,9 +877,46 @@
         return;
       }
 
+      // 防悬空硬核保底：一旦绑定输入框脱离 DOM，0ms 立即隐藏并重置舞台
+      if (!this._inputEl || !this._inputEl.isConnected) {
+        this._hideAndResetAnchor();
+        return;
+      }
+
       if (this._lastFrameTs && timestamp - this._lastFrameTs < FRAME_INTERVAL_MS) {
         this._rafId = requestAnimationFrame(this._boundLoop);
         return;
+      }
+
+      // 低频锚点存活与坐标漂移自检（每 ~480ms 在帧起始纯读时机核对一次，杜绝过渡动画后旧坐标悬空）
+      if (timestamp - this._lastAnchorVerifyAt >= 480) {
+        this._lastAnchorVerifyAt = timestamp;
+        const r = this._inputEl.getBoundingClientRect();
+        const vh = global.innerHeight || 900;
+        if (r.width < 80 || r.height < 36 || r.bottom < 0 || r.top > vh + 40) {
+          this._hideAndResetAnchor();
+          return;
+        }
+        if (
+          !this._inputRect ||
+          Math.abs(r.top - this._inputRect.top) > 1 ||
+          Math.abs(r.left - this._inputRect.left) > 1 ||
+          Math.abs(r.width - this._inputRect.width) > 1 ||
+          Math.abs(r.height - this._inputRect.height) > 1
+        ) {
+          this._inputRect = {
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            left: r.left,
+            width: r.width,
+            height: r.height
+          };
+          if (!this._syncStageGeometry(false)) {
+            this._hideAndResetAnchor();
+            return;
+          }
+        }
       }
 
       const dt = this._lastFrameTs

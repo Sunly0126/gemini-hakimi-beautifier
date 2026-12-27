@@ -1,9 +1,9 @@
 # Gemini Hakimi Beautifier
 
 > 专为 **Gemini 网页版 (`gemini.google.com`)** 打造的纯本地视觉增强与护眼美化浏览器扩展（Manifest V3）。  
-> 集护眼暖光、四模式背景与高对比侧边栏、代码块护眼高亮、输入框四层氛围特效、多源桌宠引擎、本地上下文/额度微条与长对话导航目录于一体。
+> 集护眼暖光、四模式背景与高对比侧边栏、代码块护眼高亮、输入框四层氛围特效、多源桌宠引擎与长对话导航目录于一体。
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.1-blue)
 ![Manifest](https://img.shields.io/badge/Manifest-V3-green)
 ![License](https://img.shields.io/badge/license-MIT-orange)
 ![Privacy](https://img.shields.io/badge/privacy-100%25%20Local-brightgreen)
@@ -25,8 +25,6 @@
   - **A/B 双缓冲透明 WebM 引擎**：支持 VP9-Alpha 透明视频动作无缝切换、高频动作内存热缓存、倍速调节与 AI 思考/回复状态实时联动，附带轻萌交互音效。
   - **`codexpet.top` 精灵图渲染器**：兼容 `awesome-codex-pet` / `codexpet.top` 精灵图标准，可在面板中直接导入社区角色。
   - **本地 PNG / GIF 支持**：未放置 `.webm` 素材时自动优雅回退至内置静态立绘，也支持导入自定义本地 PNG / GIF 形象。
-- **输入框下方本地上下文估算与每日额度微条**
-  - 在输入框下方紧凑展示当前会话的本地估算上下文占用与每日使用额度进度，纯前端本地统计，一目了然且不打扰阅读。
 - **右侧可自定义命名的长对话导航目录**
   - 自动提取当前长对话中的每轮提问生成右侧悬浮目录，点击平滑跳转定位，并支持对任意节点自定义重命名与快速检索。
 
@@ -54,7 +52,8 @@
 本扩展为纯静态原生 JavaScript 项目，**无需安装 Node.js 或执行构建命令**，下载源码后即可直接加载：
 
 1. **获取代码**
-   - 使用 Git 克隆本仓库，或点击 GitHub 页面右上角 `Code -> Download ZIP` 并解压到本地目录（例如 `E:\gemini-hakimi-beautifier`）。
+   - 前往 [Releases](../../releases/latest) 下载最新版本安装包（如 `v1.0.1`），或使用 Git 克隆本仓库 / 点击页面右上角 `Code -> Download ZIP` 并解压到本地目录（例如 `E:\gemini-hakimi-beautifier`）。
+   - **已有旧版本升级**：解压新版本覆盖原文件夹后，在扩展管理页点击刷新图标即可保留原有配置平滑升级。
 2. **打开浏览器扩展管理页**
    - **Chrome**：地址栏访问 `chrome://extensions/`
    - **Edge**：地址栏访问 `edge://extensions/`
@@ -124,7 +123,7 @@ Write-Host "完成！已导入 $((Get-ChildItem $targetDir -Filter '*.webm').Cou
 ## 隐私与权限说明
 
 - **最小权限原则**：本扩展在 `manifest.json` 中**仅申请 `storage` 权限**，仅用于持久化保存你的外观主题、面板配置、自定义角色及本地对话目录命名。
-- **100% 纯本地运行**：所有渲染、样式注入、动效播放、额度统计与目录提取均在你的浏览器本地完成，**无任何后端服务器**。
+- **100% 纯本地运行**：所有渲染、样式注入、动效播放与目录提取均在你的浏览器本地完成，**无任何后端服务器**。
 - **零数据收集与零请求拦截**：
   - 不拦截、不劫持、不篡改任何 Google 私有网络请求；
   - 不读取、不收集、不上传任何聊天记录、账号信息或浏览历史；

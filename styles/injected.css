@@ -1,10 +1,15 @@
 /**
- * Gemini Hakimi Beautifier - 页面注入样式（阶段 1：背景、护眼、顶栏与侧边栏外观）
- * 约束：
+ * Gemini Hakimi Beautifier - 页面注入样式（v1.0.1 性能与交互稳定性专项优化版）
+ *
+ * 核心规范与性能优化：
  * 1. 所有扩展自定义类/ID/CSS 变量统一使用 ghb- 前缀。
- * 2. 背景图、模糊层、护眼遮罩与柔光底衬统一铺满 100vw × 100vh（从 top: 0 开始），消除窄屏顶部割裂。
- * 3. 区分宽屏右上角悬浮圆角毛玻璃胶囊与窄屏全宽顶栏；支持左侧侧边栏（收起态 + 展开态）毛玻璃/自定义色/原生三模式。
- * 4. 绝不破坏 Gemini 原生弹窗、下拉菜单与代码块可读性。
+ * 2. 所有非交互浮层（背景层、护眼滤镜层、输入框四层特效层、桌宠外容器、Shadow 宿主）一律严格设置
+ *    pointer-events: none !important;，Shadow 宿主收缩为 0×0 锚点，绝不拦截鼠标滚轮（wheel）与点击事件。
+ * 3. 全面清除高开销的 :not(ancestor *) 与多层嵌套 :has(...) 选择器，采用「精准父级收敛 + 后置轻量规则覆盖恢复」，
+ *    大幅降低长对话流式输出与打字期间的 Style Recalculation 耗时。
+ * 4. 严禁对超大滚动祖先施加 backdrop-filter；浮卡使用 contain: layout style（不使用 contain: paint，
+ *    确保代码块顶栏 position: sticky 吸顶 100% 正常），默认毛玻璃模糊度调轻至 6px 兼顾美感与高帧率滚动。
+ * 5. 非聊天子页面（html[data-ghb-page-mode="non-chat"]）自动隐藏全部装饰层并还原原生深/浅色排版。
  */
 
 :root {
@@ -35,7 +40,7 @@
   --ghb-mobile-header-icon: #262D38;
   --ghb-mobile-header-hover: rgba(15, 23, 42, 0.065);
 
-  /* 输入框美学边框与质感变量（阶段 2 & 2.5） */
+  /* 输入框美学边框与质感变量 */
   --ghb-input-bg: transparent;
   --ghb-input-blur: none;
   --ghb-input-radius: 24px;
@@ -49,10 +54,10 @@
   --ghb-border-frost-1: #A5D8FA;
   --ghb-border-frost-2: #E6F5FF;
 
-  /* 高清浮卡模式：悬浮护眼对话卡片变量 */
+  /* 高清浮卡模式：悬浮护眼对话卡片变量（默认轻量 6px 毛玻璃兼顾长对话流畅滚动） */
   --ghb-card-bg: rgba(250, 247, 242, 0.88);
   --ghb-user-card-bg: rgba(239, 242, 244, 0.90);
-  --ghb-card-blur: blur(12px) saturate(132%);
+  --ghb-card-blur: blur(6px) saturate(120%);
   --ghb-card-max-width: 760px;
   --ghb-card-text: #22262E;
   --ghb-card-text-muted: #596372;
@@ -64,8 +69,16 @@
   --ghb-card-quote-border: rgba(116, 134, 184, 0.44);
   --ghb-card-table-border: rgba(30, 41, 59, 0.13);
   --ghb-card-table-head-bg: rgba(30, 41, 59, 0.045);
-  --ghb-card-shadow: 0 10px 30px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05);
-  --ghb-user-card-shadow: 0 7px 22px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.045);
+  --ghb-card-shadow: 0 10px 28px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.045);
+  --ghb-user-card-shadow: 0 7px 20px rgba(15, 23, 42, 0.085), 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+/* 非聊天子页（如图片/风格画廊）硬性静默保护：隐藏全部扩展装饰舞台 */
+html[data-ghb-page-mode="non-chat"] #ghb-bg-layer,
+html[data-ghb-page-mode="non-chat"] #ghb-eyecare-layer,
+html[data-ghb-page-mode="non-chat"] #ghb-fx-stage,
+html[data-ghb-page-mode="non-chat"] #ghb-pet-stage {
+  display: none !important;
 }
 
 /* CSS Houdini @property：驱动星光流光边框平滑旋转，完全无需 overflow: hidden */
@@ -95,7 +108,7 @@
 }
 
 /* ==========================================================================
-   1. 底层背景全视口容器（挂载在 <html> 下，统一覆盖 top: 0 ~ 100vh）
+   1. 底层背景全视口容器（挂载在 <html> 下，contain: strict 隔离重绘，严格穿透事件）
    ========================================================================== */
 
 #ghb-bg-layer {
@@ -106,8 +119,9 @@
   width: 100vw;
   height: 100vh;
   z-index: -1;
-  pointer-events: none;
+  pointer-events: none !important;
   overflow: hidden;
+  contain: strict;
   display: none;
   background-color: var(--ghb-bg-color);
   background-image: var(--ghb-bg-gradient);
@@ -120,62 +134,62 @@ html.ghb-bg-active #ghb-bg-layer {
   display: block;
 }
 
-/* 背景图层与模糊层：仅在壁纸模式显示，异步加载就绪后平滑淡入，非壁纸模式零显存占用 */
+/* 背景图层：默认无模糊时关闭 filter 以省去全屏离屏高斯纹理，仅在 ghb-bg-has-blur 时启用滤镜 */
 #ghb-bg-layer .ghb-bg-image {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   display: none;
+  pointer-events: none !important;
   background-image: var(--ghb-bg-image);
   background-position: center center;
   background-repeat: no-repeat;
   background-size: cover;
-  filter: blur(var(--ghb-bg-blur));
-  transform: scale(var(--ghb-bg-scale));
+  filter: none;
+  transform: none;
   transform-origin: center center;
   opacity: 0;
-  transition: opacity 0.36s ease, filter 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.36s ease;
 }
 
-html.ghb-bg-mode-image #ghb-bg-layer .ghb-bg-image,
-html.ghb-bg-mode-floating #ghb-bg-layer .ghb-bg-image {
+html.ghb-bg-has-blur #ghb-bg-layer .ghb-bg-image {
+  filter: blur(var(--ghb-bg-blur));
+  transform: scale(var(--ghb-bg-scale));
+}
+
+html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) #ghb-bg-layer .ghb-bg-image {
   display: block;
 }
 
-html.ghb-bg-mode-image.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image,
-html.ghb-bg-mode-floating.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
+html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards).ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
   opacity: 1;
 }
 
-/* 护眼压暗 / 柔光遮罩层：统一全视口 fixed 覆盖，绝不在顶栏处断层 */
+/* 护眼压暗 / 柔光遮罩层 */
 #ghb-bg-layer .ghb-bg-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  pointer-events: none !important;
   background-color: var(--ghb-overlay-color);
   transition: background-color 0.2s ease;
 }
 
-/* 壁纸模式主内容区背景通透度统一底衬（仅 image 模式生效，全视口连续无割裂） */
+/* 壁纸模式主内容区背景通透度统一底衬 */
 #ghb-bg-layer .ghb-bg-surface {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  pointer-events: none !important;
   background-color: rgba(var(--ghb-surface-rgb), var(--ghb-surface-alpha));
   transition: background-color 0.18s ease;
 }
 
 /* ==========================================================================
-   2. 独立顶层护眼低蓝光暖色滤镜层（任意背景模式均可独立叠加）
+   2. 独立顶层护眼低蓝光暖色滤镜层（严格 pointer-events: none !important）
    ========================================================================== */
 
 #ghb-eyecare-layer {
@@ -186,7 +200,8 @@ html.ghb-bg-mode-floating.ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
   width: 100vw;
   height: 100vh;
   z-index: 2147483640;
-  pointer-events: none;
+  pointer-events: none !important;
+  contain: strict;
   display: none;
   mix-blend-mode: multiply;
   background-color: rgba(255, 198, 126, var(--ghb-eyecare-alpha));
@@ -198,7 +213,7 @@ html.ghb-eyecare-active #ghb-eyecare-layer {
 }
 
 /* ==========================================================================
-   3. Gemini 主画布透明融合（全视口连续过渡，避免顶部横条割裂）
+   3. Gemini 主画布透明融合（严禁修改滚动容器 overflow/touch-action，严禁施加 backdrop-filter）
    ========================================================================== */
 
 html.ghb-bg-active {
@@ -215,7 +230,7 @@ html.ghb-bg-active[data-ghb-page-theme="light"] {
   --ghb-surface-rgb: 255, 255, 255;
 }
 
-/* 主画布与聊天滚动容器统一透出底层全视口背景 */
+/* 主画布与超大滚动祖先统一透明，并显式禁止 backdrop-filter 以消除大面积 GPU 合成开销 */
 html.ghb-bg-active body,
 html.ghb-bg-active chat-app,
 html.ghb-bg-active bard-sidenav-container,
@@ -231,13 +246,14 @@ html.ghb-bg-active .chat-history-scroll-container,
 html.ghb-bg-active infinite-scroller {
   background-color: transparent !important;
   background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* ==========================================================================
-   4. 顶部栏与右上角操作区：宽屏悬浮圆角毛玻璃胶囊 vs 窄屏全宽毛玻璃过渡
+   4. 顶部栏与右上角操作区：宽屏悬浮圆角毛玻璃胶囊 vs 窄屏高对比底条（零 :not(ancestor *)）
    ========================================================================== */
 
-html.ghb-bg-active header,
 html.ghb-bg-active bard-header,
 html.ghb-bg-active top-bar-actions,
 html.ghb-bg-active .top-bar-container,
@@ -250,8 +266,6 @@ html.ghb-bg-active mobile-controls {
   background-image: none !important;
 }
 
-/* 纯纯色 / 渐变色模式：顶部栏与右上角容器保持全透明无边框，全屏均匀无割裂 */
-html.ghb-bg-mode-solid header,
 html.ghb-bg-mode-solid bard-header,
 html.ghb-bg-mode-solid top-bar-actions,
 html.ghb-bg-mode-solid .top-bar-container,
@@ -264,13 +278,12 @@ html.ghb-bg-mode-solid mobile-controls {
   -webkit-backdrop-filter: none !important;
 }
 
-/* 宽屏模式（>= 960px）：全宽父顶栏透明，仅将右上角 Share + ⋮ 容器美化为悬浮圆角毛玻璃胶囊 */
+/* 宽屏模式（>= 960px）：全宽父顶栏透明，仅将右上角 Share + ⋮ 容器美化为悬浮圆角轻量毛玻璃胶囊 */
 @media (min-width: 960px) {
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) header,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) bard-header,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .top-bar-container,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .desktop-ogb-buffer,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) .boqOnegoogleliteOgbOneGoogleBar {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) bard-header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .top-bar-container,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .desktop-ogb-buffer,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -278,34 +291,32 @@ html.ghb-bg-mode-solid mobile-controls {
     box-shadow: none !important;
   }
 
-  /* 右上角 Share + ⋮ 悬浮圆角毛玻璃卡片（避免贴死边缘直角灰色块） */
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions {
     border-radius: 18px !important;
     margin: 10px 14px 0 0 !important;
     padding: 4px 8px !important;
     height: auto !important;
     min-height: 0 !important;
     width: fit-content !important;
-    backdrop-filter: blur(12px) saturate(135%) !important;
-    -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+    backdrop-filter: blur(8px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(8px) saturate(125%) !important;
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-page-theme="light"] top-bar-actions {
-    background-color: rgba(255, 255, 255, 0.52) !important;
-    border: 1px solid rgba(255, 255, 255, 0.58) !important;
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="light"] top-bar-actions {
+    background-color: rgba(255, 255, 255, 0.56) !important;
+    border: 1px solid rgba(255, 255, 255, 0.62) !important;
     box-shadow: 0 4px 14px rgba(15, 23, 32, 0.08) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-page-theme="dark"] top-bar-actions {
-    background-color: rgba(30, 32, 40, 0.55) !important;
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="dark"] top-bar-actions {
+    background-color: rgba(30, 32, 40, 0.58) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
   }
 
-  /* 防止胶囊内子容器叠加双重毛玻璃框 */
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions header,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating) top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -314,10 +325,9 @@ html.ghb-bg-mode-solid mobile-controls {
   }
 }
 
-/* 窄屏 / 移动端布局（< 960px）：高可读高不透明度底色条 + 自动高对比文字/图标反色（彻底防深色壁纸干扰） */
+/* 窄屏 / 移动端布局（< 960px）：收敛在明确顶栏宿主内，移除昂贵的 :not(ancestor *) */
 @media (max-width: 959px) {
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
-    header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
@@ -325,8 +335,8 @@ html.ghb-bg-mode-solid mobile-controls {
     mobile-controls
   ) {
     background-color: var(--ghb-mobile-header-bg) !important;
-    backdrop-filter: blur(10px) saturate(120%) !important;
-    -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
+    backdrop-filter: blur(8px) saturate(118%) !important;
+    -webkit-backdrop-filter: blur(8px) saturate(118%) !important;
     border-radius: 0 !important;
     margin: 0 !important;
     border-bottom: 1px solid var(--ghb-mobile-header-border) !important;
@@ -342,15 +352,12 @@ html.ghb-bg-mode-solid mobile-controls {
     transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   }
 
-  /* 窄屏顶栏内部嵌套子容器保持透明无重复边框，避免叠出双层色块与双底线 */
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     top-bar-actions,
     .boqOnegoogleliteOgbOneGoogleBar,
     bard-header header,
     bard-header .top-bar-container,
     bard-header mobile-controls,
-    header .top-bar-container,
-    header mobile-controls,
     .top-bar-container mobile-controls
   ) {
     background-color: transparent !important;
@@ -361,50 +368,46 @@ html.ghb-bg-mode-solid mobile-controls {
     box-shadow: none !important;
   }
 
-  /* 窄屏顶栏内菜单、模型选择标题、新建对话与更多按钮强制高对比可读 */
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
-    header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(button, a, [role="button"], span, h1, h2, .logo-text, .model-name):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+  ) :is(button, a, [role="button"], span, h1, h2, .logo-text, .model-name) {
     color: var(--ghb-mobile-header-text) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
-    header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(mat-icon, button svg, [role="button"] svg):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+  ) :is(mat-icon, button svg, [role="button"] svg) {
     color: var(--ghb-mobile-header-icon) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating)[data-ghb-mobile-header-tone] :is(
-    header,
+  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
     mobile-controls,
     top-bar-actions
-  ) :is(button:hover, [role="button"]:hover):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+  ) :is(button:hover, [role="button"]:hover) {
     background-color: var(--ghb-mobile-header-hover) !important;
   }
 }
 
 /* ==========================================================================
-   5. 左侧侧边栏外观（独立 100% 不透明纯色，同时覆盖收起态窄图标条与展开态完整抽屉，强制高对比反色）
+   5. 左侧侧边栏外观（收敛至精确左侧导航宿主，移除宽泛 .mat-drawer 与高开销 :not(ancestor *)）
    ========================================================================== */
 
-/* 侧边栏外层宿主：100% 不透明纯色彻底遮挡底层背景图，同步注入高对比文本/图标语义变量 */
-html.ghb-sidebar-active bard-sidenav,
-html.ghb-sidebar-active mat-sidenav,
-html.ghb-sidebar-active .mat-drawer,
-html.ghb-sidebar-active side-navigation-v2 {
+html.ghb-sidebar-active :is(
+  bard-sidenav,
+  bard-sidenav-container > mat-sidenav,
+  side-navigation-v2
+) {
   background-color: var(--ghb-sidebar-bg) !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -429,91 +432,95 @@ html.ghb-sidebar-active side-navigation-v2 {
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-/* 侧边栏内部结构容器（收起态窄条 + 展开态列表 + 底部设置与头像区）：全部透出宿主纯色，消灭原生异色补丁 */
-html.ghb-sidebar-active bard-sidenav .mat-drawer-inner-container,
-html.ghb-sidebar-active mat-sidenav .mat-drawer-inner-container,
-html.ghb-sidebar-active .mat-drawer .mat-drawer-inner-container,
-html.ghb-sidebar-active side-navigation-content,
-html.ghb-sidebar-active .sidenav-with-history-container,
-html.ghb-sidebar-active .side-nav-container,
-html.ghb-sidebar-active .side-nav-menu-container,
-html.ghb-sidebar-active .side-nav-action-button-container,
-html.ghb-sidebar-active .sidenav-top-container,
-html.ghb-sidebar-active .sidenav-bottom-container,
-html.ghb-sidebar-active .overflow-container,
-html.ghb-sidebar-active .rail-container,
-html.ghb-sidebar-active .collapsed-sidenav,
-html.ghb-sidebar-active .sidenav-collapsed,
-html.ghb-sidebar-active side-nav-rail,
-html.ghb-sidebar-active desktop-controls,
-html.ghb-sidebar-active .desktop-controls,
-html.ghb-sidebar-active conversations-list,
-html.ghb-sidebar-active conversation-list,
-html.ghb-sidebar-active .gems-list-container,
-html.ghb-sidebar-active .location-footer,
-html.ghb-sidebar-active .sidenav-footer,
-html.ghb-sidebar-active .bottom-section,
-html.ghb-sidebar-active bard-sidenav .bottom-container {
+/* 侧边栏内部结构容器统一透明透出宿主纯色 */
+html.ghb-sidebar-active :is(
+  bard-sidenav .mat-drawer-inner-container,
+  bard-sidenav-container > mat-sidenav .mat-drawer-inner-container,
+  side-navigation-content,
+  bard-sidenav .bottom-container
+),
+html.ghb-sidebar-active :is(bard-sidenav, side-navigation-v2, side-navigation-content) :is(
+  .sidenav-with-history-container,
+  .side-nav-container,
+  .side-nav-menu-container,
+  .side-nav-action-button-container,
+  .sidenav-top-container,
+  .sidenav-bottom-container,
+  .overflow-container,
+  .rail-container,
+  .collapsed-sidenav,
+  .sidenav-collapsed,
+  side-nav-rail,
+  desktop-controls,
+  .desktop-controls,
+  conversations-list,
+  conversation-list,
+  .gems-list-container,
+  .location-footer,
+  .sidenav-footer,
+  .bottom-section
+) {
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
   color: var(--ghb-sidebar-text) !important;
 }
 
-/* 侧边栏交互项柔和悬停/选中高亮，保障清晰可读且不遮挡点击 */
-html.ghb-sidebar-active :is(bard-sidenav, mat-sidenav, side-navigation-v2, side-navigation-content) :is(
+/* 侧边栏交互项柔和悬停/选中高亮（零 :not(ancestor *)） */
+html.ghb-sidebar-active :is(
+  bard-sidenav,
+  bard-sidenav-container > mat-sidenav,
+  side-navigation-v2,
+  side-navigation-content
+) :is(
   a:hover,
   button:hover,
   [role="button"]:hover,
   .conversation:hover,
   .selected
-):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+) {
   background-color: var(--ghb-sidebar-hover) !important;
 }
 
-/* 强制高对比文字与图标自适应（浅底深字 / 深底浅字，同时覆盖收起态窄条、展开态导航项与底部设置图标） */
+/* 侧边栏文字与图标高对比自适应（精准作用域，不再误伤页面内其他抽屉或弹窗） */
 html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
-  mat-sidenav,
-  .mat-drawer,
+  bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
   side-navigation-content
-) :is(a, button, [role="button"], span, p, h1, h2, h3, label, .conversation-title, .title):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+) :is(a, button, [role="button"], span, p, h1, h2, h3, label, .conversation-title, .title) {
   color: var(--ghb-sidebar-text) !important;
 }
 
 html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
-  mat-sidenav,
-  .mat-drawer,
+  bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
   side-navigation-content
-) :is(mat-icon, .mat-icon, button svg, [role="button"] svg, a svg):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+) :is(mat-icon, .mat-icon, button svg, [role="button"] svg, a svg) {
   color: var(--ghb-sidebar-icon) !important;
 }
 
 html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
-  mat-sidenav,
-  .mat-drawer,
+  bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
   side-navigation-content
-) mat-icon svg:not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+) mat-icon svg {
   fill: currentColor !important;
 }
 
 html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
-  mat-sidenav,
-  .mat-drawer,
+  bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
   side-navigation-content
-) :is(.location-footer, .sidenav-footer, .subtitle, .secondary-text):not(.cdk-overlay-container *):not(.cdk-overlay-pane *):not(code-block *):not(.code-block *):not(pre *) {
+) :is(.location-footer, .sidenav-footer, .subtitle, .secondary-text) {
   color: var(--ghb-sidebar-text-muted) !important;
 }
 
 /* ==========================================================================
-   6. 清除聊天区域底部残留的原生白色渐变雾层（排除已标记的 .ghb-input-card，避免覆盖边框）
+   6. 清除聊天区域底部残留的原生白色渐变雾层
    ========================================================================== */
 
 html.ghb-bg-active .bottom-container:not(.ghb-input-card),
@@ -545,7 +552,7 @@ html.ghb-bg-active infinite-scroller::after {
 }
 
 /* ==========================================================================
-   7. 阶段 2：输入框美学边框与质感（严禁设置 overflow: hidden，彻底防弹窗/贴图裁切）
+   7. 输入框美学边框与质感（typing 状态属性局部挂载于 .ghb-input-card，长对话零样式失效）
    ========================================================================== */
 
 html.ghb-input-active .ghb-input-card.ghb-input-rel {
@@ -566,7 +573,6 @@ html.ghb-input-active .ghb-input-card {
     box-shadow 0.25s ease;
 }
 
-/* 若卡片内存在直接包裹壳体携带原生实色背景，温和透出卡片毛玻璃底色，但不影响按钮与弹窗 */
 html.ghb-input-active .ghb-input-card > .text-input-field,
 html.ghb-input-active .ghb-input-card > .input-area-container,
 html.ghb-input-active .ghb-input-card > fieldset {
@@ -575,7 +581,6 @@ html.ghb-input-active .ghb-input-card > fieldset {
   border-radius: inherit !important;
 }
 
-/* 镂空描边伪元素基础层：严格贴合动态圆角与高度，contain 限制重绘区域绝不波及长对话滚动容器 */
 html.ghb-input-active .ghb-input-card::before {
   content: "" !important;
   position: absolute !important;
@@ -596,7 +601,7 @@ html.ghb-input-active .ghb-input-card::before {
   transition: opacity 0.24s ease;
 }
 
-/* ---- 风格 1：starlight（星光流光渐变边框，支持多套与自定义双色配色） ---- */
+/* ---- 风格 1：starlight（星光流光渐变边框） ---- */
 html.ghb-input-active.ghb-input-style-starlight .ghb-input-card {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), var(--ghb-input-glow-alpha)),
@@ -616,21 +621,18 @@ html.ghb-input-active.ghb-input-style-starlight .ghb-input-card::before {
   animation: ghb-starlight-spin 8.4s linear infinite !important;
 }
 
-/* 聚焦或打字态：星光流光柔和提速并轻微增强光效（仅切 opacity，避免 filter 离屏重绘） */
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within,
-html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card {
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
   box-shadow:
     0 8px calc(var(--ghb-input-glow-spread) * 1.25) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.28)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
 }
 
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within::before,
-html.ghb-input-active.ghb-input-style-starlight[data-ghb-ai-state="typing"] .ghb-input-card::before {
+html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before {
   opacity: 1;
   animation-duration: 4.5s !important;
 }
 
-/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光，纯 opacity 合成动画，护眼不刺眼） ---- */
+/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光） ---- */
 html.ghb-input-active.ghb-input-style-morandi .ghb-input-card {
   box-shadow:
     0 5px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.88)),
@@ -649,14 +651,13 @@ html.ghb-input-active.ghb-input-style-morandi .ghb-input-card::before {
   animation: ghb-morandi-breathe 5.2s ease-in-out infinite !important;
 }
 
-html.ghb-input-active.ghb-input-style-morandi .ghb-input-card:focus-within,
-html.ghb-input-active.ghb-input-style-morandi[data-ghb-ai-state="typing"] .ghb-input-card {
+html.ghb-input-active.ghb-input-style-morandi .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
   box-shadow:
     0 7px calc(var(--ghb-input-glow-spread) * 1.18) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.14)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.78)) !important;
 }
 
-/* ---- 风格 3：frost（冬日冰霜结冰：半透明霜冻光泽 + 1px 冰面高光 + 上沿细腻 SVG 霜晶/小雪顶） ---- */
+/* ---- 风格 3：frost（冬日冰霜结冰） ---- */
 html.ghb-input-active.ghb-input-style-frost .ghb-input-card {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.92)),
@@ -686,7 +687,6 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card::before {
   opacity: 0.95;
 }
 
-/* 顶部外沿细腻 SVG 霜晶、小雪顶与 1px 冰面高光（pointer-events: none 绝不遮挡点击与文字） */
 html.ghb-input-active.ghb-input-style-frost .ghb-input-card::after {
   content: "" !important;
   position: absolute !important;
@@ -706,8 +706,7 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card::after {
   transition: opacity 0.24s ease;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within,
-html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card {
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
   box-shadow:
     0 8px calc(var(--ghb-input-glow-spread) * 1.24) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.22)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.38) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.9)),
@@ -715,14 +714,12 @@ html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-inp
     inset 0 2px 14px rgba(var(--ghb-border-c1-rgb), 0.2) !important;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within::before,
-html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card::before,
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:focus-within::after,
-html.ghb-input-active.ghb-input-style-frost[data-ghb-ai-state="typing"] .ghb-input-card::after {
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
+html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::after {
   opacity: 1;
 }
 
-/* ---- 风格 4：glass（极简毛玻璃细边，通透轻盈） ---- */
+/* ---- 风格 4：glass（极简毛玻璃细边） ---- */
 html.ghb-input-active.ghb-input-style-glass .ghb-input-card {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(15, 23, 34, calc(var(--ghb-input-glow-alpha) * 0.42)),
@@ -751,8 +748,7 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-inp
   opacity: 0.95;
 }
 
-html.ghb-input-active.ghb-input-style-glass .ghb-input-card:focus-within::before,
-html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-input-card::before {
+html.ghb-input-active.ghb-input-style-glass .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before {
   opacity: 1;
 }
 
@@ -763,254 +759,7 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
 }
 
 /* ==========================================================================
-   8. 阶段 2.5：代码块护眼柔化与高对比可读性保护（兼容 native / solid / image / floating_cards）
-   根因说明：
-   - 开启代码块护眼柔化（html.ghb-soft-code）时，将底色设为深炭灰却未锁定顶栏标签/图标、
-     语义颜色变量及 Highlight.js（.hljs-*）亮色 token，导致浅色页面下出现“黑底黑字”。
-   - 高清浮卡浅色卡片（html.ghb-bg-mode-floating[data-ghb-card-tone="light"]）在卡片容器上
-     覆写了 --gem-sys-color--on-surface* / --bard-color-* / --gm3-sys-color-* / --mat-icon-color，
-     这些变量会继承穿透至代码块内部；因此同时在代码块容器自身阻断继承并锁定高对比亮色。
-   - 所有选择器严格限定在独立多行代码块（code-block / .code-block / pre）内，绝不误伤正文行内代码。
-   ========================================================================== */
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre:not(.code-block pre),
-  model-response pre:not(.code-block pre)
-) {
-  color: #E6EDF3 !important;
-  --gem-sys-color--on-surface: #E6EDF3 !important;
-  --gem-sys-color--on-surface-variant: #CBD5E1 !important;
-  --bard-color-on-surface: #E6EDF3 !important;
-  --bard-color-on-surface-variant: #CBD5E1 !important;
-  --gm3-sys-color-on-surface: #E6EDF3 !important;
-  --gm3-sys-color-on-surface-variant: #CBD5E1 !important;
-  --mdc-icon-button-icon-color: #CBD5E1 !important;
-  --mat-icon-color: #CBD5E1 !important;
-}
-
-/* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框（使用 overflow: clip 保留圆角裁切且绝不破坏内部 sticky 顶栏） */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block,
-  .code-block
-) {
-  background-color: #1E222A !important;
-  background-image: none !important;
-  border: 1px solid rgba(148, 163, 184, 0.24) !important;
-  border-radius: 12px !important;
-  box-shadow: 0 4px 16px rgba(15, 23, 34, 0.10) !important;
-  overflow: clip !important;
-}
-
-/* 代码块顶部语言标签栏（Bash / Markdown 等）与操作按钮：显式加固吸顶跟随与不透明深色底 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) {
-  position: sticky !important;
-  top: 0 !important;
-  z-index: 6 !important;
-  border-radius: 11px 11px 0 0 !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
-  background-color: #252B36 !important;
-  background-image: none !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-  color: #CBD5E1 !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) :is(span, a, button, [role="button"], mat-icon, .mat-icon) {
-  color: #CBD5E1 !important;
-  --mdc-icon-button-icon-color: #CBD5E1 !important;
-  --mat-icon-color: #CBD5E1 !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) svg {
-  color: #CBD5E1 !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) :is(mat-icon svg, svg:not([fill="none"]) path:not([fill="none"])) {
-  fill: currentColor !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) svg[fill="none"] :is(path, circle, rect, line, polyline, polygon) {
-  stroke: currentColor !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) :is(button, a, [role="button"]):hover {
-  color: #F8FAFC !important;
-  background-color: rgba(255, 255, 255, 0.10) !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .code-block-decoration,
-  .code-block .code-block-decoration
-) :is(button, a, [role="button"]):hover :is(span, mat-icon, .mat-icon, svg) {
-  color: #F8FAFC !important;
-  --mdc-icon-button-icon-color: #F8FAFC !important;
-  --mat-icon-color: #F8FAFC !important;
-}
-
-/* 代码块正文容器（柔和白 #E6EDF3，避免内层嵌套叠加色带） */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block .formatted-code-block-internal-container,
-  code-block .code-container,
-  code-block pre,
-  .code-block .formatted-code-block-internal-container,
-  .code-block .code-container,
-  .code-block pre
-) {
-  background-color: #1E222A !important;
-  background-image: none !important;
-  border: none !important;
-  color: #E6EDF3 !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block pre code,
-  .code-block pre code,
-  code-block .hljs,
-  .code-block .hljs,
-  message-content pre:not(.code-block pre) > code,
-  model-response pre:not(.code-block pre) > code
-) {
-  background-color: transparent !important;
-  background-image: none !important;
-  color: #E6EDF3 !important;
-}
-
-/* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块（绝不误伤 :not(pre) > code） */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  message-content pre:not(.code-block pre),
-  model-response pre:not(.code-block pre)
-) {
-  background-color: #1E222A !important;
-  background-image: none !important;
-  border: 1px solid rgba(148, 163, 184, 0.24) !important;
-  border-radius: 12px !important;
-  color: #E6EDF3 !important;
-}
-
-/* 兼容非 .hljs-* 高亮 span 或内联暗色，避免打断 .hljs-* 内部嵌套继承 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block pre code,
-  .code-block pre code,
-  message-content pre:not(.code-block pre) code,
-  model-response pre:not(.code-block pre) code
-) > span:not([class*="hljs-"]) {
-  color: #E6EDF3 !important;
-}
-
-/* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色 */
-/* 标题 / 章节 / 标签名 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-section, .hljs-title, .hljs-name, .hljs-tag, .hljs-selector-id, .hljs-selector-class, .hljs-link, .hljs-property, .hljs-params) {
-  color: #7DD3FC !important;
-}
-
-/* 关键词 / 加粗 / 标签 / 内置类型 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-keyword, .hljs-strong, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-meta, .hljs-doctag),
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block pre,
-  .code-block pre,
-  message-content pre,
-  model-response pre
-) :is(strong, b) {
-  color: #C4B5FD !important;
-}
-
-/* 字符串 / 代码块反引号 / 正则 / 新增 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-string, .hljs-code, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string) {
-  color: #86EFAC !important;
-}
-
-/* 列表符号 / 数字 / 属性 / 常量 / 变量 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-bullet, .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-symbol, .hljs-variable, .hljs-template-variable) {
-  color: #FCD34D !important;
-}
-
-/* 强调 / 斜体 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) .hljs-emphasis,
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block pre,
-  .code-block pre,
-  message-content pre,
-  model-response pre
-) :is(em, i) {
-  color: #F9A8D4 !important;
-}
-
-/* 注释 / 引用 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-comment, .hljs-quote) {
-  color: #94A3B8 !important;
-}
-
-/* 运算符 / 标点 / 删除行 */
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) :is(.hljs-operator, .hljs-punctuation, .hljs-subst) {
-  color: #CBD5E1 !important;
-}
-
-:is(html.ghb-soft-code, html.ghb-bg-mode-floating[data-ghb-card-tone="light"]) :is(
-  code-block,
-  .code-block,
-  message-content pre,
-  model-response pre
-) .hljs-deletion {
-  color: #FCA5A5 !important;
-}
-
-/* ==========================================================================
-   9. 阶段 2.7：输入框统一四层美学舞台（全部 pointer-events: none，严禁修改原生输入框 overflow）
-   层级策略：z-index: 500（高于普通内容与输入框，且稳稳低于 Gemini 原生下拉菜单 .cdk-overlay-container 的 1000）
+   8. 输入框统一四层美学舞台（全部强制 pointer-events: none !important，严防拦截滚轮与点击）
    ========================================================================== */
 
 #ghb-fx-stage {
@@ -1019,21 +768,19 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   top: 0;
   left: 0;
   z-index: 500;
-  pointer-events: none;
+  pointer-events: none !important;
   display: none;
   overflow: visible;
   contain: layout style;
   will-change: transform;
 }
 
-/* 第 2 层 · 内部边角微饰独立贴合层（仅此层设置 overflow: hidden 并同步圆角，中央打字区 100% 干净无遮挡） */
 #ghb-fx-stage .ghb-fx-corners {
   position: absolute;
   inset: 0;
   border-radius: var(--ghb-fx-radius);
   overflow: hidden;
-  pointer-events: none;
-  /* 硬保护中央打字区：仅左右两侧约 15%~22% 边缘清晰呈现并向中间平滑淡出 */
+  pointer-events: none !important;
   -webkit-mask-image: linear-gradient(
     to right,
     #000 0%,
@@ -1062,10 +809,9 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   display: block;
   width: 100%;
   height: 100%;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
-/* 第 3 层 · 主题协调细边框（低饱和双层微细边 + 1px 顶部内高光，自动兼容现有输入框边框开关） */
 #ghb-fx-stage .ghb-fx-rim {
   --ghb-fx-rim-outer: transparent;
   --ghb-fx-rim-inner: transparent;
@@ -1075,7 +821,7 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   position: absolute;
   inset: 0;
   border-radius: var(--ghb-fx-radius);
-  pointer-events: none;
+  pointer-events: none !important;
   box-sizing: border-box;
   border: 1px solid var(--ghb-fx-rim-outer);
   box-shadow:
@@ -1086,7 +832,6 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
   transition: border-color 0.24s ease, box-shadow 0.24s ease, border-radius 0.16s ease;
 }
 
-/* 当用户已开启彩色/冰霜边框时，第 3 层退居内侧作为克制的 1px 主题内高光与微弱氛围晕，绝不冲突厚重 */
 #ghb-fx-stage[data-ghb-rim-mode="harmonized"] .ghb-fx-rim {
   border-color: transparent;
   box-shadow:
@@ -1095,22 +840,20 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
     inset 0 0 10px var(--ghb-fx-rim-tint);
 }
 
-/* 第 1 层 · 顶边贴合装饰画布（高 24px，y=14 基准线严格对齐输入框正上沿 top: 0） */
 #ghb-fx-stage .ghb-fx-top-rim {
   position: absolute;
   left: 0;
   top: -14px;
   display: block;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
-/* 第 4 层 · 局部微动 Canvas（覆盖输入框上方 72px，与输入框等宽，顶与左右边缘自然羽化） */
 #ghb-fx-stage .ghb-fx-motion {
   position: absolute;
   left: 0;
   top: -68px;
   display: block;
-  pointer-events: none;
+  pointer-events: none !important;
   -webkit-mask-image:
     linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.58) 26%, #000 56%, #000 94%, transparent 100%),
     linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
@@ -1122,19 +865,15 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-ai-state="typing"] .ghb-inp
 }
 
 /* ==========================================================================
-   10. 高清浮卡模式（清晰原图背景 + 悬浮护眼对话卡片 + 4 种精致边框点缀）
-   选择器原则：
-   - 仅依赖语义自定义标签与稳定语义容器（user-query / model-response / data-message-author-role），
-     绝不使用易变的混淆类名，且利用 :not(:has(...)) 杜绝双重套卡。
-   - 严格限定在对话气泡与回复宿主，绝不触碰输入框、侧边栏或底部回到底部箭头按钮（↓）。
+   9. 高清浮卡模式（html.ghb-bg-mode-floating / html.ghb-bg-cards）
+   性能重构：
+   - 彻底移除多层 :not(:has(...)) 与 :not(code-block *):not(pre *) 选择器；
+   - 给卡片补充轻量 contain: layout style（绝不使用 contain: paint 以保护代码块顶栏 sticky 吸顶）；
+   - 移除卡片 width/max-width 几何过渡动画，避免窗口/侧栏变动引发连续重排。
    ========================================================================== */
 
-/* 10.1 Gemini 回复悬浮护眼卡片（统一锁定为面板设定的固定目标宽度并居中，短回复不缩窄、长代码块不撑爆） */
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) {
+/* 9.1 Gemini 回复悬浮护眼卡片 */
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response {
   display: block !important;
   position: relative !important;
   box-sizing: border-box !important;
@@ -1152,6 +891,7 @@ html.ghb-bg-mode-floating :is(
   -webkit-backdrop-filter: var(--ghb-card-blur) !important;
   box-shadow: var(--ghb-card-shadow) !important;
   overflow: visible !important;
+  contain: layout style;
   isolation: isolate;
   color: var(--ghb-card-text) !important;
   --gem-sys-color--on-surface: var(--ghb-card-text) !important;
@@ -1161,34 +901,16 @@ html.ghb-bg-mode-floating :is(
   --gm3-sys-color-on-surface: var(--ghb-card-text) !important;
   --gm3-sys-color-on-surface-variant: var(--ghb-card-text-muted) !important;
   --mat-icon-color: var(--ghb-card-text-muted);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.22s ease,
-    width 0.2s ease,
-    max-width 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
 }
 
-/* 透出回复卡片统一磨砂底色，收敛内部子容器多余的左右大留白与缩进，并确保宽内容可正常滚动不撑破卡片 */
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) > *,
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) > * > * {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > *,
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > * > * {
   min-width: 0 !important;
   max-width: 100% !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   response-container,
   .response-container,
   .response-container-content,
@@ -1211,30 +933,26 @@ html.ghb-bg-mode-floating :is(
   margin-right: 0 !important;
 }
 
-/* 卡片内代码块与 pre 保持横向滚动且严防撑破浮卡；外框仅使用 overflow: clip 保护顶栏 sticky 吸顶 */
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(code-block, .code-block, .formatted-code-block-internal-container, .code-container, pre) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  code-block,
+  .code-block,
+  .formatted-code-block-internal-container,
+  .code-container,
+  pre
+) {
   max-width: 100% !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(code-block, .code-block) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block, .code-block) {
   overflow: clip !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(code-block .code-block-decoration, .code-block .code-block-decoration) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) {
   position: sticky !important;
   top: 0 !important;
   z-index: 6 !important;
@@ -1242,16 +960,12 @@ html.ghb-bg-mode-floating :is(
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(.code-container, pre) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(.code-container, pre) {
   overflow-x: auto !important;
 }
 
-/* 10.2 用户提问悬浮护眼气泡卡片（外层与 AI 回复卡片同宽对齐中轴，内部短气泡保持自然宽度靠右对齐） */
-html.ghb-bg-mode-floating user-query {
+/* 9.2 用户提问悬浮护眼气泡卡片（轻量直连选择器，彻底消除多层 :not(:has(...))） */
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query {
   display: block;
   box-sizing: border-box;
   width: min(calc(100% - 32px), var(--ghb-card-max-width, 760px)) !important;
@@ -1261,13 +975,7 @@ html.ghb-bg-mode-floating user-query {
   margin-inline: auto !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
-) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query .user-query-bubble-with-background {
   position: relative !important;
   box-sizing: border-box !important;
   border-radius: 20px !important;
@@ -1278,6 +986,7 @@ html.ghb-bg-mode-floating :is(
   -webkit-backdrop-filter: var(--ghb-card-blur) !important;
   box-shadow: var(--ghb-user-card-shadow) !important;
   overflow: visible !important;
+  contain: layout style;
   isolation: isolate;
   color: var(--ghb-card-text) !important;
   --gem-sys-color--on-surface: var(--ghb-card-text) !important;
@@ -1286,58 +995,64 @@ html.ghb-bg-mode-floating :is(
   --bard-color-on-surface-variant: var(--ghb-card-text-muted) !important;
   --gm3-sys-color-on-surface: var(--ghb-card-text) !important;
   --gm3-sys-color-on-surface-variant: var(--ghb-card-text-muted) !important;
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.22s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
 }
 
-html.ghb-bg-mode-floating user-query :is(.query-text, .query-text-line) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query :is(.query-text, .query-text-line) {
   background-color: transparent !important;
   color: var(--ghb-card-text) !important;
 }
 
-/* 10.3 卡片内长文字、列表、标题、引用块、表格、行内代码与底部操作栏高对比可读排版（严格保护代码块语法高亮） */
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(p, li, ol, ul, td, th, blockquote, strong, b, em, dt, dd):not(code-block *):not(.code-block *):not(pre *) {
+/* 9.3 浮卡内排版高对比可读性（纯块级/行内正代匹配，零 :not(code-block *)，后方由 Section 10 代码块规则覆盖保护） */
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  p,
+  li,
+  ol,
+  ul,
+  td,
+  th,
+  blockquote,
+  dt,
+  dd
+) {
   color: var(--ghb-card-text) !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(h1, h2, h3, h4, h5, h6):not(code-block *):not(.code-block *):not(pre *) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(h1, h2, h3, h4, h5, h6) {
   color: var(--ghb-card-heading) !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) a:not(code-block *):not(.code-block *):not(pre *) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(p, li, td, th, blockquote) a {
   color: var(--ghb-card-link) !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :not(pre) > code:not(code-block *):not(.code-block *) {
+/* 行内代码底色与圆角（仅匹配段落/列表/表格/标题内的行内 code，紧接着后置还原 pre code） */
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  p,
+  li,
+  td,
+  th,
+  blockquote,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6
+) code {
   background-color: var(--ghb-card-code-inline-bg) !important;
   color: var(--ghb-card-code-inline-text) !important;
   border-radius: 6px;
   padding: 1px 5px;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) blockquote {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block code, .code-block code, pre code) {
+  background-color: transparent !important;
+  border-radius: 0;
+  padding: 0;
+}
+
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response blockquote {
   background-color: var(--ghb-card-quote-bg) !important;
   border-left: 3px solid var(--ghb-card-quote-border) !important;
   border-radius: 0 10px 10px 0;
@@ -1345,46 +1060,29 @@ html.ghb-bg-mode-floating :is(
   margin: 10px 0;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(table-block, .table-container, .horizontal-scroll-wrapper) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  table-block,
+  .table-container,
+  .horizontal-scroll-wrapper
+) {
   max-width: 100%;
   overflow-x: auto;
   border-radius: 10px;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) table {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(table, th, td) {
   border-color: var(--ghb-card-table-border) !important;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(th, td) {
-  border-color: var(--ghb-card-table-border) !important;
-}
-
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) th {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response th {
   background-color: var(--ghb-card-table-head-bg) !important;
 }
 
-/* 底部点赞/点踩/复制/分享操作栏与正文自然左对齐、绝不裁切 */
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(message-actions, .response-footer, .actions-container-v2) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  message-actions,
+  .response-footer,
+  .actions-container-v2
+) {
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
@@ -1395,38 +1093,32 @@ html.ghb-bg-mode-floating :is(
   justify-content: flex-start;
 }
 
-html.ghb-bg-mode-floating :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(message-actions button, message-actions mat-icon, model-thoughts button, model-thoughts mat-icon) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  message-actions button,
+  message-actions mat-icon,
+  model-thoughts button,
+  model-thoughts mat-icon
+) {
   color: var(--ghb-card-text-muted) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-tone="dark"] :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) :is(code-block .code-block, .code-block) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] model-response :is(
+  code-block .code-block,
+  .code-block
+) {
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 12px;
   overflow: clip !important;
 }
 
 /* ==========================================================================
-   10.4 四种对话卡片边框小设计（纯 CSS / 伪元素 / 内联数据 SVG，均 pointer-events: none）
+   9.4 四种对话卡片边框小设计（纯 CSS / 伪元素 / 内联数据 SVG，均 pointer-events: none !important）
    ========================================================================== */
 
 /* ---- 设计 1：starlight_corner（星光角饰，默认）---- */
-html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="light"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="light"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(136, 144, 232, 0.36) !important;
   box-shadow:
@@ -1435,15 +1127,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card
     inset 0 0 0 0.5px rgba(154, 162, 240, 0.14) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(164, 174, 255, 0.28) !important;
   box-shadow:
@@ -1452,16 +1138,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card
     inset 0 0 0 0.5px rgba(164, 174, 255, 0.12) !important;
 }
 
-/* 右上角 + 左下角极小半透明四角星（✦）微光角饰 */
-html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::before {
   content: "" !important;
   position: absolute !important;
@@ -1478,15 +1157,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"] :is(
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 L9.2 6.8 L14.5 8 L9.2 9.2 L8 14.5 L6.8 9.2 L1.5 8 L6.8 6.8 Z' fill='%23B48FE8' fill-opacity='0.42'/%3E%3C/svg%3E") !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::before {
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M11 2.2 L12.3 7.6 L17.8 9 L12.3 10.4 L11 15.8 L9.7 10.4 L4.2 9 L9.7 7.6 Z' fill='%23D6DCFF' fill-opacity='0.58'/%3E%3Ccircle cx='4.5' cy='4.5' r='1.15' fill='%23ECC8FA' fill-opacity='0.5'/%3E%3C/svg%3E"),
@@ -1494,15 +1167,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="starlight_corner"][data-ghb-card
 }
 
 /* ---- 设计 2：frost_edge（冰晶微边）---- */
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="light"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="light"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(118, 194, 240, 0.48) !important;
   box-shadow:
@@ -1511,15 +1178,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone=
     inset 0 2px 12px rgba(135, 212, 255, 0.16) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(140, 214, 252, 0.34) !important;
   box-shadow:
@@ -1528,16 +1189,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone=
     inset 0 2px 12px rgba(125, 206, 250, 0.12) !important;
 }
 
-/* 顶部柔和冰面反光高光丝线 */
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::before {
   content: "" !important;
   position: absolute !important;
@@ -1559,29 +1213,16 @@ html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
   ) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::before {
   opacity: 0.56;
 }
 
-/* 角落极淡冰晶 / 雪花小角标 */
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::after {
   content: "" !important;
   position: absolute !important;
@@ -1598,15 +1239,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"] :is(
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1L9 7L7 13L5 7Z' fill='%238ED2F6' fill-opacity='0.38'/%3E%3C/svg%3E") !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 )::after {
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D6F2FF' stroke-opacity='0.52' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M12 3V21M4.2 7.5L19.8 16.5M19.8 7.5L4.2 16.5'/%3E%3Cpath d='M10 5L12 7L14 5M10 19L12 17L14 19M5.2 10L7.7 9.5L7.1 7M18.8 14L16.3 14.5L16.9 17M16.9 7L16.3 9.5L18.8 10M7.1 17L7.7 14.5L5.2 14'/%3E%3C/svg%3E"),
@@ -1614,46 +1249,25 @@ html.ghb-bg-mode-floating[data-ghb-card-border="frost_edge"][data-ghb-card-tone=
 }
 
 /* ---- 设计 3：bookmark（手账书签）---- */
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"][data-ghb-card-tone="light"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="light"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(30, 41, 59, 0.085) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(255, 255, 255, 0.11) !important;
 }
 
-/* Gemini 回复卡片左侧 3px 柔和圆角渐变书签色条 */
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response {
   padding-left: 25px !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
-  model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"])
-)::before {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response::before {
   content: "" !important;
   position: absolute !important;
   left: 6px !important;
@@ -1668,24 +1282,11 @@ html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
   opacity: 0.92;
 }
 
-/* 用户提问卡片右侧 3px 柔和圆角渐变书签色条 */
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
-) {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background {
   padding-right: 22px !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
-)::before {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background::before {
   content: "" !important;
   position: absolute !important;
   right: 6px !important;
@@ -1701,15 +1302,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="bookmark"] :is(
 }
 
 /* ---- 设计 4：glass_pure（极简玻璃）---- */
-html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone="light"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="light"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(255, 255, 255, 0.72) !important;
   box-shadow:
@@ -1718,15 +1313,9 @@ html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone=
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.42) !important;
 }
 
-html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone="dark"] :is(
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="dark"] :is(
   model-response,
-  response-container:not(model-response response-container),
-  [data-message-author-role="model"]:not(model-response [data-message-author-role="model"]),
-  user-query .user-query-bubble-with-background,
-  user-query:not(:has(.user-query-bubble-with-background)) user-query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content)) .query-content,
-  user-query:not(:has(.user-query-bubble-with-background, user-query-content, .query-content)),
-  [data-message-author-role="user"]:not(user-query [data-message-author-role="user"])
+  user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow:
@@ -1735,7 +1324,234 @@ html.ghb-bg-mode-floating[data-ghb-card-border="glass_pure"][data-ghb-card-tone=
 }
 
 /* ==========================================================================
-   11. 可读性保护：明确保持原生弹窗、菜单、提示层与代码块的独立渲染
+   10. 代码块护眼柔化与高对比语法高亮后置覆盖保护（置于浮卡排版规则之后，100% 保护代码块高亮与 sticky 吸顶）
+   ========================================================================== */
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) {
+  color: #E6EDF3 !important;
+  --gem-sys-color--on-surface: #E6EDF3 !important;
+  --gem-sys-color--on-surface-variant: #CBD5E1 !important;
+  --bard-color-on-surface: #E6EDF3 !important;
+  --bard-color-on-surface-variant: #CBD5E1 !important;
+  --gm3-sys-color-on-surface: #E6EDF3 !important;
+  --gm3-sys-color-on-surface-variant: #CBD5E1 !important;
+  --mdc-icon-button-icon-color: #CBD5E1 !important;
+  --mat-icon-color: #CBD5E1 !important;
+}
+
+/* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框（仅用 overflow: clip 保护内部顶栏 sticky 吸顶） */
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block,
+  .code-block
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 34, 0.10) !important;
+  overflow: clip !important;
+}
+
+/* 代码块顶部语言标签栏与操作按钮：显式加固吸顶跟随与不透明深色底 */
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 6 !important;
+  border-radius: 11px 11px 0 0 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
+  background-color: #252B36 !important;
+  background-image: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #CBD5E1 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(span, a, button, [role="button"], mat-icon, .mat-icon, svg) {
+  color: #CBD5E1 !important;
+  --mdc-icon-button-icon-color: #CBD5E1 !important;
+  --mat-icon-color: #CBD5E1 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(mat-icon svg, svg:not([fill="none"]) path:not([fill="none"])) {
+  fill: currentColor !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) svg[fill="none"] :is(path, circle, rect, line, polyline, polygon) {
+  stroke: currentColor !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(button, a, [role="button"]):hover {
+  color: #F8FAFC !important;
+  background-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .code-block-decoration,
+  .code-block .code-block-decoration
+) :is(button, a, [role="button"]):hover :is(span, mat-icon, .mat-icon, svg) {
+  color: #F8FAFC !important;
+  --mdc-icon-button-icon-color: #F8FAFC !important;
+  --mat-icon-color: #F8FAFC !important;
+}
+
+/* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块 */
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  message-content pre,
+  model-response pre
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  border-radius: 12px !important;
+  color: #E6EDF3 !important;
+}
+
+/* 代码块内部正文容器（覆盖上方独立 pre 边框，避免嵌套叠加） */
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block .formatted-code-block-internal-container,
+  code-block .code-container,
+  code-block pre,
+  .code-block .formatted-code-block-internal-container,
+  .code-block .code-container,
+  .code-block pre
+) {
+  background-color: #1E222A !important;
+  background-image: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: #E6EDF3 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block pre code,
+  .code-block pre code,
+  code-block .hljs,
+  .code-block .hljs,
+  message-content pre > code,
+  model-response pre > code
+) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  color: #E6EDF3 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block pre code,
+  .code-block pre code,
+  message-content pre code,
+  model-response pre code
+) > span:not([class*="hljs-"]) {
+  color: #E6EDF3 !important;
+}
+
+/* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色 */
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-section, .hljs-title, .hljs-name, .hljs-tag, .hljs-selector-id, .hljs-selector-class, .hljs-link, .hljs-property, .hljs-params, a) {
+  color: #7DD3FC !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-keyword, .hljs-strong, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-meta, .hljs-doctag),
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block pre,
+  .code-block pre,
+  message-content pre,
+  model-response pre
+) :is(strong, b) {
+  color: #C4B5FD !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-string, .hljs-code, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string) {
+  color: #86EFAC !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-bullet, .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-symbol, .hljs-variable, .hljs-template-variable) {
+  color: #FCD34D !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) .hljs-emphasis,
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block pre,
+  .code-block pre,
+  message-content pre,
+  model-response pre
+) :is(em, i) {
+  color: #F9A8D4 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-comment, .hljs-quote) {
+  color: #94A3B8 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) :is(.hljs-operator, .hljs-punctuation, .hljs-subst) {
+  color: #CBD5E1 !important;
+}
+
+:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+  code-block,
+  .code-block,
+  message-content pre,
+  model-response pre
+) .hljs-deletion {
+  color: #FCA5A5 !important;
+}
+
+/* ==========================================================================
+   11. 原生弹窗/浮层可读性后置保护与 0×0 Shadow DOM 宿主
    ========================================================================== */
 
 html.ghb-bg-active .cdk-overlay-container,
@@ -1755,17 +1571,20 @@ html.ghb-bg-active pre {
   -webkit-backdrop-filter: none;
 }
 
-/* Shadow DOM 设置面板宿主 */
+/* Shadow DOM 设置面板宿主：0×0 定位锚点 + pointer-events: none !important，绝不覆盖全屏阻塞滚轮命中测试 */
 #ghb-ui-host {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
   z-index: 2147483645;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 /* ==========================================================================
-   12. 原生 VP9-Alpha 透明 WebM Gemini 娘桌宠（16:9 高度基准 + 居中窄热区 + 80ms A/B 切换）
-   层级策略：z-index: 520（高于输入框边框与顶部积雪帽 500，稳稳低于原生弹窗 1000 与设置抽屉）
+   12. 原生 VP9-Alpha 透明 WebM Gemini 娘桌宠（外容器强制 pointer-events: none !important）
    ========================================================================== */
 
 #ghb-pet-stage {
@@ -1773,7 +1592,7 @@ html.ghb-bg-active pre {
   top: 0;
   left: 0;
   z-index: 520;
-  pointer-events: none;
+  pointer-events: none !important;
   display: none;
   overflow: visible;
   aspect-ratio: 16 / 9;
@@ -1784,13 +1603,12 @@ html.ghb-bg-active pre {
   will-change: transform;
 }
 
-/* 16:9 媒体展示层（全程 pointer-events: none，彻底防止大画布遮挡左右文字与按钮） */
 #ghb-pet-stage .ghb-pet-media-wrap {
   position: relative;
   width: 100%;
   height: 100%;
   background: transparent;
-  pointer-events: none;
+  pointer-events: none !important;
   transform: scaleX(1);
   transform-origin: center center;
   transition: transform 0.14s ease;
@@ -1800,13 +1618,12 @@ html.ghb-bg-active pre {
   transform: scaleX(-1);
 }
 
-/* 0ms 点击 Q 弹微缩放图层（独立于水平镜像翻转层，避免 transform 冲突） */
 #ghb-pet-stage .ghb-pet-bounce-layer {
   position: relative;
   width: 100%;
   height: 100%;
   background: transparent;
-  pointer-events: none;
+  pointer-events: none !important;
   transform-origin: center bottom;
 }
 
@@ -1814,7 +1631,7 @@ html.ghb-bg-active pre {
   animation: ghb-pet-tap-bounce 180ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
-/* 居中窄交互热区（占 16:9 容器宽 36% × 高 80%，居中贴底，仅此处响应点击与慢拖） */
+/* 居中窄交互热区：touch-action: pan-y 放行纵向触控板/触屏滚动手势，仅水平拖拽接管 pointer */
 #ghb-pet-stage .ghb-pet-hitbox {
   position: absolute;
   bottom: 0;
@@ -1825,7 +1642,7 @@ html.ghb-bg-active pre {
   z-index: 4;
   pointer-events: auto;
   cursor: pointer;
-  touch-action: none;
+  touch-action: pan-y;
   outline: none;
   background: transparent;
   -webkit-tap-highlight-color: transparent;
@@ -1835,7 +1652,6 @@ html.ghb-bg-active pre {
   cursor: grabbing;
 }
 
-/* 首帧静态占位图（首个 WebM 解码就绪后立即隐去，消除加载白隙） */
 #ghb-pet-stage .ghb-pet-poster {
   position: absolute;
   inset: 0;
@@ -1845,7 +1661,7 @@ html.ghb-bg-active pre {
   object-position: center bottom;
   background: transparent;
   border: 0;
-  pointer-events: none;
+  pointer-events: none !important;
   opacity: 1;
   z-index: 1;
   transition: opacity 80ms linear;
@@ -1856,7 +1672,6 @@ html.ghb-bg-active pre {
   visibility: hidden;
 }
 
-/* A/B 双缓冲透明 WebM <video> 槽位：无黑框、无裁切、80ms 极速切入零闪烁 */
 #ghb-pet-stage .ghb-pet-video {
   position: absolute;
   inset: 0;
@@ -1867,7 +1682,7 @@ html.ghb-bg-active pre {
   background: transparent !important;
   border: 0;
   outline: none;
-  pointer-events: none;
+  pointer-events: none !important;
   opacity: 0;
   z-index: 1;
   transition: opacity 80ms linear;
@@ -1893,7 +1708,7 @@ html.ghb-bg-active pre {
   }
 }
 
-/* 阶段 4：多源自定义宠物渲染层（codex_sprite 精灵图 Canvas & custom_media PNG/WebP/GIF） */
+/* 多源自定义宠物渲染层 */
 #ghb-pet-stage.ghb-pet-mode-custom .ghb-pet-poster,
 #ghb-pet-stage.ghb-pet-mode-custom .ghb-pet-video {
   display: none !important;
@@ -1909,7 +1724,7 @@ html.ghb-bg-active pre {
   align-items: flex-end;
   justify-content: center;
   background: transparent;
-  pointer-events: none;
+  pointer-events: none !important;
   z-index: 3;
 }
 
@@ -1926,20 +1741,18 @@ html.ghb-bg-active pre {
   background: transparent !important;
   border: 0;
   outline: none;
-  pointer-events: none;
+  pointer-events: none !important;
   user-select: none;
   -webkit-user-select: none;
   transform-origin: center bottom;
 }
 
-/* 像素角色可选锐化（pixelated） */
 #ghb-pet-stage .ghb-pet-custom-layer.ghb-pet-pixelated .ghb-pet-sprite-canvas,
 #ghb-pet-stage .ghb-pet-custom-layer.ghb-pet-pixelated .ghb-pet-media-img {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-/* 自定义 PNG / GIF 轻柔呼吸、思考浮动与开心小跳动效（让静态透明 PNG 也能活起来） */
 @keyframes ghb-pet-media-breathe {
   0%,
   100% {
@@ -2000,14 +1813,18 @@ html.ghb-bg-active pre {
 }
 
 /* ==========================================================================
-   13. 右侧极简长对话导航目录宿主与跳转定位 1.2s 淡光边框闪动提示
+   13. 右侧极简长对话导航目录宿主（0×0 定位锚点 + pointer-events: none !important）
    ========================================================================== */
 
 #ghb-nav-host {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
   z-index: 2147483635;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 @keyframes ghb-nav-jump-flash-light {
@@ -2053,7 +1870,7 @@ html.ghb-bg-active pre {
 }
 
 html[data-ghb-page-theme="dark"] .ghb-nav-jump-flash,
-html.ghb-bg-mode-floating[data-ghb-card-tone="dark"] .ghb-nav-jump-flash {
+html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] .ghb-nav-jump-flash {
   animation: ghb-nav-jump-flash-dark 1.2s ease-out 1 !important;
 }
 

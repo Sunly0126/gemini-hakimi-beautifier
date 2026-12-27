@@ -21,6 +21,7 @@
       this._eyeCareLayer = null;
       this._inputCardEl = null;
       this._interactionState = 'idle';
+      this._pageActive = true;
       this._lastBgImageUrl = '';
       this._cachedWallpaperUrl = '';
       this._autoLoadingWallpaper = false;
@@ -31,13 +32,9 @@
     }
 
     /**
-     * 初始化视觉图层并启动页面浅/深色主题侦测
+     * 初始化入口（图层与 MutationObserver 延迟至 apply(config) 确认 enabled === true 时按需挂载）
      */
-    init() {
-      this._ensureLayers();
-      this._syncPageThemeAttribute();
-      this._startPageThemeWatcher();
-    }
+    init() {}
 
     /**
      * 确保底层全视口背景节点（图/遮罩/统一柔光面）与顶层护眼滤镜节点已挂载在 <html> 下
@@ -90,6 +87,35 @@
     }
 
     /**
+     * 彻底卸载背景层与护眼滤镜层 DOM 节点（总开关关闭时释放合成图层）
+     */
+    _removeLayers() {
+      if (this._bgLayer && this._bgLayer.parentNode) {
+        this._bgLayer.parentNode.removeChild(this._bgLayer);
+      } else {
+        const bgOrphan = document.getElementById(BG_LAYER_ID);
+        if (bgOrphan && bgOrphan.parentNode) {
+          bgOrphan.parentNode.removeChild(bgOrphan);
+        }
+      }
+
+      if (this._eyeCareLayer && this._eyeCareLayer.parentNode) {
+        this._eyeCareLayer.parentNode.removeChild(this._eyeCareLayer);
+      } else {
+        const eyeOrphan = document.getElementById(EYECARE_LAYER_ID);
+        if (eyeOrphan && eyeOrphan.parentNode) {
+          eyeOrphan.parentNode.removeChild(eyeOrphan);
+        }
+      }
+
+      this._bgLayer = null;
+      this._bgImageEl = null;
+      this._bgOverlayEl = null;
+      this._bgSurfaceEl = null;
+      this._eyeCareLayer = null;
+    }
+
+    /**
      * 检测 Gemini 当前使用的是浅色还是深色主题，用于匹配半透明底衬与顶栏毛玻璃基色
      * @returns {'dark' | 'light'}
      */
@@ -136,7 +162,7 @@
 
       root.setAttribute('data-ghb-page-theme', nextTheme);
 
-      if (prevTheme && this._currentConfig && this._currentConfig.enabled) {
+      if (prevTheme && this._currentConfig && this._currentConfig.enabled && this._pageActive) {
         this._applySidebar(root, this._currentConfig.sidebar, this._currentConfig.background);
         this._applyInputBox(root, this._currentConfig.inputBox);
       }
@@ -173,19 +199,53 @@
     }
 
     /**
-     * 将完整配置实时应用到页面
+     * 彻底断开页面主题 MutationObserver 与系统主题 matchMedia 监听（总开关关闭时零后台监听）
+     */
+    _stopPageThemeWatcher() {
+      if (this._themeObserver) {
+        this._themeObserver.disconnect();
+        this._themeObserver = null;
+      }
+      if (this._mediaQuery && typeof this._mediaQuery.removeEventListener === 'function') {
+        this._mediaQuery.removeEventListener('change', this._boundRefreshPageTheme);
+        this._mediaQuery = null;
+      }
+    }
+
+    /**
+     * 将完整配置实时应用到页面（总开关 enabled === false 时彻底断开观察器、移除图层与全部自定义 class/属性）
      * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
      */
     apply(rawConfig) {
       const config = Config.normalizeConfig(rawConfig);
       this._currentConfig = config;
-      this._ensureLayers();
-      this._syncPageThemeAttribute();
 
       const root = document.documentElement;
       if (!root) return;
 
       if (!config.enabled) {
+        this._stopPageThemeWatcher();
+        if (this._inputCardEl) {
+          this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+          this._inputCardEl.removeAttribute('data-ghb-ai-state');
+          this._inputCardEl = null;
+        }
+        this._clearBackground(root);
+        this._clearSidebar(root);
+        this._clearInputBox(root);
+        this._clearEyeCare(root);
+        root.removeAttribute('data-ghb-page-mode');
+        root.removeAttribute('data-ghb-page-theme');
+        root.removeAttribute('data-ghb-ai-state');
+        this._removeLayers();
+        return;
+      }
+
+      this._startPageThemeWatcher();
+      this._syncPageThemeAttribute();
+      root.setAttribute('data-ghb-page-mode', this._pageActive ? 'chat' : 'non-chat');
+
+      if (!this._pageActive) {
         this._clearBackground(root);
         this._clearSidebar(root);
         this._clearInputBox(root);
@@ -193,6 +253,7 @@
         return;
       }
 
+      this._ensureLayers();
       this._applyBackground(root, config.background);
       this._applySidebar(root, config.sidebar, config.background);
       this._applyInputBox(root, config.inputBox);
@@ -200,47 +261,80 @@
     }
 
     /**
-     * 绑定由 DomLocator 定位到的当前输入框卡片元素（安全标记，不修改原生 overflow）
-     * @param {HTMLElement | null} element
+     * 切换标准聊天页 / 非聊天子页（如图片与风格画廊）激活状态：
+     * 非聊天子页自动移除背景、浅色侧边栏强制深字与护眼层，杜绝污染画廊深色排版；切回聊天页自动无感恢复。
+     * @param {boolean} active
      */
-    setInputBoxTarget(element) {
+    setPageActive(active) {
+      const next = Boolean(active);
+      if (next === this._pageActive) return;
+      this._pageActive = next;
+      if (!next && this._inputCardEl) {
+        this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+        this._inputCardEl.removeAttribute('data-ghb-ai-state');
+        this._inputCardEl = null;
+      }
+      this.apply(this._currentConfig);
+    }
+
+    /**
+     * 绑定由 DomLocator 定位到的当前输入框卡片元素（消费批量预读的 styleSnapshot，零同步回流）
+     * @param {HTMLElement | null} element
+     * @param {{ isStaticPosition?: boolean } | null} [styleSnapshot]
+     */
+    setInputBoxTarget(element, styleSnapshot) {
+      if (!this._currentConfig || !this._currentConfig.enabled) {
+        if (this._inputCardEl) {
+          this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+          this._inputCardEl.removeAttribute('data-ghb-ai-state');
+          this._inputCardEl = null;
+        }
+        return;
+      }
       if (element === this._inputCardEl) return;
 
       if (this._inputCardEl) {
         this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+        this._inputCardEl.removeAttribute('data-ghb-ai-state');
       }
 
       this._inputCardEl = element instanceof HTMLElement ? element : null;
 
-      if (this._inputCardEl) {
-        this._inputCardEl.classList.add('ghb-input-card');
-        try {
-          const pos = global.getComputedStyle(this._inputCardEl).position;
-          if (pos === 'static') {
-            this._inputCardEl.classList.add('ghb-input-rel');
+      if (this._inputCardEl && this._pageActive) {
+        let isStatic = false;
+        if (styleSnapshot && typeof styleSnapshot.isStaticPosition === 'boolean') {
+          isStatic = styleSnapshot.isStaticPosition;
+        } else {
+          try {
+            isStatic = global.getComputedStyle(this._inputCardEl).position === 'static';
+          } catch (_err) {
+            isStatic = true;
           }
-        } catch (_err) {
+        }
+        this._inputCardEl.classList.add('ghb-input-card');
+        if (isStatic) {
           this._inputCardEl.classList.add('ghb-input-rel');
         }
+        this._inputCardEl.setAttribute('data-ghb-ai-state', this._interactionState);
       }
 
       const root = document.documentElement;
-      if (root && this._currentConfig && this._currentConfig.enabled) {
+      if (root && this._currentConfig && this._currentConfig.enabled && this._pageActive) {
         this._applyInputBox(root, this._currentConfig.inputBox);
       }
     }
 
     /**
-     * 同步 AI 生命周期交互状态（idle / typing / thinking / delivered）
+     * 同步 AI 生命周期交互状态（仅在局部输入框容器上标记，彻底避免修改 <html> 根属性引发长对话全树样式重算）
      * @param {'idle' | 'typing' | 'thinking' | 'delivered'} state
      */
     setInteractionState(state) {
       const nextState = state || 'idle';
       if (nextState === this._interactionState) return;
       this._interactionState = nextState;
-      const root = document.documentElement;
-      if (!root) return;
-      root.setAttribute('data-ghb-ai-state', this._interactionState);
+      if (this._inputCardEl && this._inputCardEl.isConnected) {
+        this._inputCardEl.setAttribute('data-ghb-ai-state', this._interactionState);
+      }
     }
 
     /**
@@ -254,7 +348,7 @@
       this._currentConfig.background.hasWallpaper = Boolean(safeUrl);
 
       const root = document.documentElement;
-      if (!root || !this._currentConfig.enabled) return;
+      if (!root || !this._currentConfig.enabled || !this._pageActive) return;
       const mode = this._currentConfig.background.mode;
       if (mode === 'image' || mode === 'floating_cards') {
         this._applyBackground(root, this._currentConfig.background);
@@ -445,7 +539,13 @@
 
       // 模式 1：护眼纯色 / 渐变色（全屏纯净呈现，不叠加多余白雾或遮罩层）
       if (effectiveMode === 'solid') {
-        root.classList.remove('ghb-bg-mode-image', 'ghb-bg-mode-floating', 'ghb-bg-image-ready');
+        root.classList.remove(
+          'ghb-bg-mode-image',
+          'ghb-bg-mode-floating',
+          'ghb-bg-cards',
+          'ghb-bg-image-ready',
+          'ghb-bg-has-blur'
+        );
         root.removeAttribute('data-ghb-card-tone');
         root.removeAttribute('data-ghb-card-border');
         root.classList.add('ghb-bg-mode-solid');
@@ -479,7 +579,8 @@
       // 模式 3：高清浮卡模式（清晰原图背景 + 悬浮护眼对话卡片）
       if (effectiveMode === 'floating_cards') {
         root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-image');
-        root.classList.add('ghb-bg-mode-floating');
+        root.classList.add('ghb-bg-mode-floating', 'ghb-bg-cards');
+        root.classList.toggle('ghb-bg-has-blur', bg.floatingBgBlurPx > 0);
 
         const isDarkCard = Config.isDarkHex(bg.cardBgColor || '#FAF7F2');
         // 无壁纸或异步加载过渡期提供柔和兜底背景色，避免刺眼闪烁
@@ -507,10 +608,11 @@
       }
 
       // 模式 2：本地压缩柔光壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，支持异步淡入）
-      root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-floating');
+      root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-floating', 'ghb-bg-cards');
       root.removeAttribute('data-ghb-card-tone');
       root.removeAttribute('data-ghb-card-border');
       root.classList.add('ghb-bg-mode-image');
+      root.classList.toggle('ghb-bg-has-blur', bg.blurPx > 0);
       root.style.setProperty('--ghb-bg-color', bg.overlayTone === 'soft' ? '#EAE6DD' : '#1E2028');
       root.style.setProperty('--ghb-bg-gradient', 'none');
       root.style.setProperty('--ghb-bg-blur', `${bg.blurPx}px`);
@@ -734,7 +836,9 @@
         'ghb-bg-mode-solid',
         'ghb-bg-mode-image',
         'ghb-bg-mode-floating',
-        'ghb-bg-image-ready'
+        'ghb-bg-cards',
+        'ghb-bg-image-ready',
+        'ghb-bg-has-blur'
       );
       root.removeAttribute('data-ghb-bg-tone');
       root.removeAttribute('data-ghb-card-tone');
@@ -786,14 +890,8 @@
         cancelAnimationFrame(this._fadeInRafId);
         this._fadeInRafId = null;
       }
-      if (this._themeObserver) {
-        this._themeObserver.disconnect();
-        this._themeObserver = null;
-      }
-      if (this._mediaQuery && typeof this._mediaQuery.removeEventListener === 'function') {
-        this._mediaQuery.removeEventListener('change', this._boundRefreshPageTheme);
-        this._mediaQuery = null;
-      }
+      this._stopPageThemeWatcher();
+      this._removeLayers();
     }
   }
 

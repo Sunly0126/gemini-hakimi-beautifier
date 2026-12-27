@@ -24,7 +24,7 @@
   const SCAN_DEBOUNCE_MS = 400;
   const HOVER_COLLAPSE_DELAY_MS = 260;
   const SCROLL_PROTECT_MS = 420;
-  const SCROLL_THROTTLE_MS = 120;
+  const SCROLL_THROTTLE_MS = 160;
   const JUMP_LOCK_MS = 750;
   const JUMP_FLASH_MS = 1200;
   const CLEAR_CONFIRM_TTL_MS = 3000;
@@ -106,6 +106,13 @@
     return `
       :host {
         all: initial;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        overflow: visible;
+        pointer-events: none !important;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         display: block;
       }
@@ -153,7 +160,7 @@
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        pointer-events: none;
+        pointer-events: none !important;
         user-select: none;
         -webkit-user-select: none;
         contain: layout style;
@@ -196,7 +203,7 @@
         display: none;
       }
 
-      /* 收起态：右侧极细轻盈导轨（默认透明度 0.35，绝不遮挡正文或滚动条） */
+      /* 收起态：右侧极细轻盈导轨（紧凑窄热区 + 默认透明度 0.35，绝不遮挡正文或滚动条） */
       .ghb-nav-rail {
         position: relative;
         z-index: 2;
@@ -205,8 +212,8 @@
         align-items: flex-end;
         justify-content: center;
         gap: 5px;
-        padding: 10px 4px 10px 8px;
-        min-height: 46px;
+        padding: 6px 3px 6px 5px;
+        min-height: 36px;
         max-height: 46vh;
         border-radius: 999px;
         background: transparent;
@@ -223,7 +230,7 @@
 
       .ghb-nav-root.ghb-nav-expanded .ghb-nav-rail {
         opacity: 0;
-        pointer-events: none;
+        pointer-events: none !important;
         transform: translate3d(4px, 0, 0);
       }
 
@@ -266,7 +273,7 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
-        pointer-events: none;
+        pointer-events: none !important;
         visibility: hidden;
         opacity: 0;
         transform: translate3d(10px, -50%, 0) scale(0.96);
@@ -279,7 +286,7 @@
       }
 
       .ghb-nav-root.ghb-nav-expanded .ghb-nav-card {
-        pointer-events: auto;
+        pointer-events: auto !important;
         visibility: visible;
         opacity: 1;
         transform: translate3d(0, -50%, 0) scale(1);
@@ -918,9 +925,9 @@
         continue;
       }
       if (el.tagName === 'IMG') {
-        const w = el.naturalWidth || el.clientWidth || el.getBoundingClientRect().width;
-        const h = el.naturalHeight || el.clientHeight || el.getBoundingClientRect().height;
-        // 极小图标（<= 28px）不视为上传图片
+        const w = el.naturalWidth || Number(el.getAttribute('width')) || el.clientWidth || 0;
+        const h = el.naturalHeight || Number(el.getAttribute('height')) || el.clientHeight || 0;
+        // 极小图标（<= 28px）不视为上传图片（仅读天然属性/clientWidth，避免 getBoundingClientRect 强制回流）
         if (w > 0 && h > 0 && w <= 28 && h <= 28) {
           continue;
         }
@@ -1024,6 +1031,7 @@
     constructor() {
       this._config = Config.deepClone(Config.DEFAULT_CONFIG);
       this._interactionState = 'idle';
+      this._pageActive = true;
       this._initialized = false;
 
       this._host = null;
@@ -1032,6 +1040,8 @@
 
       /** @type {Array<{ element: HTMLElement, targetEl: HTMLElement, summary: string }>} */
       this._items = [];
+      /** @type {WeakMap<HTMLElement, { sig: string, summary: string }>} */
+      this._summaryCache = new WeakMap();
       this._activeIndex = -1;
       this._railMap = [];
       this._expanded = false;
@@ -1057,10 +1067,14 @@
       this._themeObserver = null;
       this._intersectionObserver = null;
       this._observedScrollEl = null;
+      this._globalListenersBound = false;
+      this._storageListenerBound = false;
+      this._labelsLoaded = false;
 
       this._scanDebounceTimer = null;
       this._collapseTimer = null;
       this._scrollThrottleTimer = null;
+      this._scrollRafId = null;
       this._lastScrollCalcAt = 0;
       this._flashCleanupMap = new WeakMap();
 
@@ -1074,51 +1088,138 @@
     }
 
     /**
-     * 初始化导航模块（安全等待 DOM 就绪后挂载 Shadow DOM、读取自定义命名表与轻量观察器）
+     * 初始化入口（观察器、全局监听与 Shadow 宿主全部延迟到 apply(config) 确认功能启用时按需挂载）
      */
     init() {
       if (this._initialized) return;
       this._initialized = true;
       this._lastHref = global.location ? global.location.href : '';
       this._conversationId = extractConversationId();
+    }
 
-      // 异步读取独立的自定义命名存储，绝不阻塞主页面渲染
-      loadAllLabelsStore().then((store) => {
-        this._labelsStore = store;
-        if (this._items.length >= MIN_TURNS_TO_SHOW && this._editingIndex < 0) {
-          this._renderListAndRail();
-          this._applyActiveIndex(Math.max(0, this._activeIndex), true);
-        }
-      });
+    /**
+     * 按需一次性异步读取自定义命名表并监听跨标签页同步
+     */
+    _ensureLabelsReady() {
+      if (!this._labelsLoaded) {
+        this._labelsLoaded = true;
+        loadAllLabelsStore().then((store) => {
+          this._labelsStore = store;
+          if (
+            this._isFeatureEnabled() &&
+            this._items.length >= MIN_TURNS_TO_SHOW &&
+            this._editingIndex < 0
+          ) {
+            this._renderListAndRail();
+            this._applyActiveIndex(Math.max(0, this._activeIndex), true);
+          }
+        });
+      }
 
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      if (
+        !this._storageListenerBound &&
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.onChanged
+      ) {
         chrome.storage.onChanged.addListener(this._boundOnStorageChanged);
+        this._storageListenerBound = true;
       }
+    }
 
-      const boot = () => {
-        this._ensureMounted();
-        this._syncTheme();
-        this._startThemeWatcher();
-        this._startDomObserver();
-        this._scanNow(true);
-      };
-
-      if (document.body) {
-        boot();
-      } else {
-        document.addEventListener('DOMContentLoaded', boot, { once: true });
+    _unbindStorageListener() {
+      if (
+        this._storageListenerBound &&
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.onChanged
+      ) {
+        chrome.storage.onChanged.removeListener(this._boundOnStorageChanged);
+        this._storageListenerBound = false;
       }
+    }
+
+    /**
+     * 按需绑定窗口/路由/可见性全局监听（功能关闭时彻底解绑）
+     */
+    _bindGlobalListeners() {
+      if (this._globalListenersBound) return;
+      this._globalListenersBound = true;
 
       global.addEventListener('resize', this._boundOnResize, { passive: true });
       global.addEventListener('popstate', this._boundOnPopState, { passive: true });
 
-      // Chrome 原生 Navigation API（能力检测，不支持时仅依赖 popstate + DOM 变更检测）
       const nav = global.navigation;
       if (nav && typeof nav.addEventListener === 'function') {
         this._navigationTarget = nav;
+        nav.addEventListener('currententrychange', this._boundOnNavigate);
         nav.addEventListener('navigatesuccess', this._boundOnNavigate);
       }
       document.addEventListener('visibilitychange', this._boundOnVisibility);
+    }
+
+    /**
+     * 彻底解绑全部全局监听
+     */
+    _unbindGlobalListeners() {
+      if (!this._globalListenersBound) return;
+      this._globalListenersBound = false;
+
+      global.removeEventListener('resize', this._boundOnResize);
+      global.removeEventListener('popstate', this._boundOnPopState);
+      document.removeEventListener('visibilitychange', this._boundOnVisibility);
+      if (this._navigationTarget) {
+        this._navigationTarget.removeEventListener('currententrychange', this._boundOnNavigate);
+        this._navigationTarget.removeEventListener('navigatesuccess', this._boundOnNavigate);
+        this._navigationTarget = null;
+      }
+    }
+
+    /**
+     * 彻底暂停并卸载所有观察器、定时器、全局监听与可选的宿主 DOM（用于总开关/导航开关关闭）
+     * @param {boolean} unmountHost
+     */
+    _suspendRuntime(unmountHost) {
+      clearTimeout(this._scanDebounceTimer);
+      clearTimeout(this._collapseTimer);
+      clearTimeout(this._clearConfirmTimer);
+      clearTimeout(this._saveTipTimer);
+      this._scanDebounceTimer = null;
+      this._collapseTimer = null;
+      this._clearConfirmTimer = null;
+
+      this._cancelEditing(true);
+      this._setExpanded(false, true);
+
+      if (this._mutationObserver) {
+        this._mutationObserver.disconnect();
+        this._mutationObserver = null;
+      }
+      if (this._themeObserver) {
+        this._themeObserver.disconnect();
+        this._themeObserver = null;
+      }
+      this._disconnectTracking();
+      this._unbindGlobalListeners();
+
+      this._items = [];
+      this._railMap = [];
+      this._activeIndex = -1;
+
+      if (unmountHost) {
+        this._unbindStorageListener();
+        if (this._host) {
+          this._host.remove();
+          this._host = null;
+          this._shadow = null;
+          this._els = {};
+        } else {
+          const orphan = document.getElementById(HOST_ID);
+          if (orphan) orphan.remove();
+        }
+      } else {
+        this._updateVisibility();
+      }
     }
 
     /**
@@ -1166,26 +1267,80 @@
     }
 
     /**
-     * 应用最新全局配置
-     * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
+     * 切换标准聊天页 / 非聊天子页（如图片与风格画廊）激活状态：
+     * 非聊天子页自动收起并隐藏导轨、断开观察器与滚动监听，杜绝后台扫描空转；切回聊天页无感恢复。
+     * @param {boolean} active
      */
-    apply(rawConfig) {
-      this._config = Config.normalizeConfig(rawConfig);
-      this._syncTheme();
+    setPageActive(active) {
+      const next = Boolean(active);
+      if (next === this._pageActive) return;
+      this._pageActive = next;
 
-      if (!this._isFeatureEnabled()) {
+      if (!next) {
+        clearTimeout(this._scanDebounceTimer);
+        this._scanDebounceTimer = null;
         this._cancelEditing(true);
         this._setExpanded(false, true);
+        if (this._mutationObserver) {
+          this._mutationObserver.disconnect();
+          this._mutationObserver = null;
+        }
+        this._disconnectTracking();
         this._updateVisibility();
         return;
       }
 
-      if (document.body && !this._host) {
+      if (this._initialized && this._isFeatureEnabled() && !document.hidden) {
+        this._bindGlobalListeners();
         this._ensureMounted();
+        this._syncTheme();
+        this._startThemeWatcher();
+        this._startDomObserver();
+        this._updateVisibility();
+        this._scheduleScan(true);
       }
-      this._startDomObserver();
-      this._updateVisibility();
-      this._scheduleScan(false);
+    }
+
+    /**
+     * 应用最新全局配置（总开关或对话导航开关关闭时彻底 disconnect 全部 Observer 并卸载监听）
+     * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
+     */
+    apply(rawConfig) {
+      this._config = Config.normalizeConfig(rawConfig);
+
+      const configEnabled = Boolean(
+        this._config && this._config.enabled && this._config.chatNav && this._config.chatNav.enabled
+      );
+      if (!configEnabled) {
+        this._suspendRuntime(true);
+        return;
+      }
+
+      if (!this._pageActive) {
+        this._suspendRuntime(false);
+        return;
+      }
+
+      this._lastHref = global.location ? global.location.href : '';
+      this._conversationId = extractConversationId();
+      this._ensureLabelsReady();
+      this._bindGlobalListeners();
+
+      const bootActive = () => {
+        if (!this._isFeatureEnabled()) return;
+        this._ensureMounted();
+        this._syncTheme();
+        this._startThemeWatcher();
+        this._startDomObserver();
+        this._updateVisibility();
+        this._scheduleScan(false);
+      };
+
+      if (document.body) {
+        bootActive();
+      } else {
+        document.addEventListener('DOMContentLoaded', bootActive, { once: true });
+      }
     }
 
     /**
@@ -1208,39 +1363,7 @@
      */
     destroy() {
       this._initialized = false;
-      clearTimeout(this._scanDebounceTimer);
-      clearTimeout(this._collapseTimer);
-      clearTimeout(this._scrollThrottleTimer);
-      clearTimeout(this._clearConfirmTimer);
-
-      if (this._mutationObserver) {
-        this._mutationObserver.disconnect();
-        this._mutationObserver = null;
-      }
-      if (this._themeObserver) {
-        this._themeObserver.disconnect();
-        this._themeObserver = null;
-      }
-      this._disconnectTracking();
-
-      global.removeEventListener('resize', this._boundOnResize);
-      global.removeEventListener('popstate', this._boundOnPopState);
-      document.removeEventListener('visibilitychange', this._boundOnVisibility);
-      if (this._navigationTarget) {
-        this._navigationTarget.removeEventListener('navigatesuccess', this._boundOnNavigate);
-        this._navigationTarget = null;
-      }
-      clearTimeout(this._saveTipTimer);
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-        chrome.storage.onChanged.removeListener(this._boundOnStorageChanged);
-      }
-
-      if (this._host) {
-        this._host.remove();
-        this._host = null;
-        this._shadow = null;
-        this._els = {};
-      }
+      this._suspendRuntime(true);
     }
 
     /**
@@ -1419,11 +1542,11 @@
     }
 
     /**
-     * 判断功能开关是否启用（受总开关 + 长对话导航开关控制）
+     * 判断功能开关是否启用（受总开关 + 长对话导航开关 + 标准聊天页激活态共同控制）
      */
     _isFeatureEnabled() {
       const cfg = this._config;
-      return Boolean(cfg && cfg.enabled && cfg.chatNav && cfg.chatNav.enabled);
+      return Boolean(this._pageActive && cfg && cfg.enabled && cfg.chatNav && cfg.chatNav.enabled);
     }
 
     /**
@@ -1541,6 +1664,17 @@
         clearTimeout(this._collapseTimer);
         this._setExpanded(true);
       });
+
+      // 收起态导轨无缝透传鼠标滚轮事件，避免鼠标靠近屏幕右缘滚轮失灵
+      rail.addEventListener(
+        'wheel',
+        (event) => {
+          if (!this._expanded && typeof GHB.forwardWheelToChatScroller === 'function') {
+            GHB.forwardWheelToChatScroller(event);
+          }
+        },
+        { passive: true }
+      );
 
       // 用户在目录内部滚动时顺延保护，防止鼠标微移触发误收起
       const markInternalScroll = () => {
@@ -1986,10 +2120,35 @@
     }
 
     /**
-     * 启动 400ms 防抖 DOM 观察器（仅观察 childList，避免文本流式输出高频触发）
+     * 启动 400ms 防抖 DOM 观察器（严禁监听 characterData；第一时间过滤扩展自身节点与输入框打字变更）
      */
     _startDomObserver() {
-      if (this._mutationObserver || !document.body || document.hidden) return;
+      if (this._mutationObserver || !document.body || document.hidden || !this._pageActive) return;
+
+      const isIgnoredNode = (node) => {
+        if (!node) return true;
+        const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
+        if (root && typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) {
+          const host = root.host;
+          if (host && typeof host.id === 'string' && host.id.startsWith('ghb-')) return true;
+        }
+        const el = node.nodeType === 1 ? /** @type {Element} */ (node) : node.parentElement;
+        if (!el) return true;
+        if (typeof el.id === 'string' && el.id.startsWith('ghb-')) return true;
+        const cls = el.className;
+        if (typeof cls === 'string' && (cls.startsWith('ghb-') || cls.includes(' ghb-'))) {
+          return true;
+        }
+        if (
+          el.closest &&
+          el.closest(
+            '#ghb-nav-host, #ghb-ui-host, #ghb-fx-stage, #ghb-pet-stage, #ghb-bg-layer, #ghb-eyecare-layer, rich-textarea, [contenteditable="true"], textarea, input-area-v2, bard-input-area, input-container, .cdk-overlay-container, mat-ripple, .mat-ripple, bard-sidenav, side-navigation-content'
+          )
+        ) {
+          return true;
+        }
+        return false;
+      };
 
       this._mutationObserver = new MutationObserver((mutations) => {
         if (!this._isFeatureEnabled()) return;
@@ -2001,16 +2160,31 @@
           return;
         }
 
-        // 过滤仅涉及扩展自身节点的变动
+        // 第一时间过滤扩展自身节点、输入框打字/换行变更、侧边栏悬停及浮层涟漪
         let hasRelevantChildChange = false;
         for (let i = 0; i < mutations.length; i += 1) {
           const m = mutations[i];
           if (m.type !== 'childList') continue;
           if (m.addedNodes.length === 0 && m.removedNodes.length === 0) continue;
-          const t = m.target;
-          if (t instanceof Element && (t.id === HOST_ID || t.id === 'ghb-ui-host' || t.id === 'ghb-pet-stage')) {
-            continue;
+          if (isIgnoredNode(m.target)) continue;
+
+          let hasNonOwnChild = false;
+          for (let a = 0; a < m.addedNodes.length; a += 1) {
+            if (!isIgnoredNode(m.addedNodes[a])) {
+              hasNonOwnChild = true;
+              break;
+            }
           }
+          if (!hasNonOwnChild) {
+            for (let r = 0; r < m.removedNodes.length; r += 1) {
+              if (!isIgnoredNode(m.removedNodes[r])) {
+                hasNonOwnChild = true;
+                break;
+              }
+            }
+          }
+          if (!hasNonOwnChild) continue;
+
           hasRelevantChildChange = true;
           break;
         }
@@ -2033,7 +2207,8 @@
 
       this._mutationObserver.observe(document.body, {
         childList: true,
-        subtree: true
+        subtree: true,
+        characterData: false
       });
     }
 
@@ -2111,11 +2286,22 @@
 
       const idChanged = this._syncConversationIdentity();
       const elements = this._queryUserElements();
-      const nextItems = elements.map((el) => ({
-        element: el,
-        targetEl: resolveHighlightTarget(el),
-        summary: extractQuerySummary(el)
-      }));
+      const nextItems = elements.map((el) => {
+        const sig = `${el.childElementCount}:${el.textContent ? el.textContent.length : 0}`;
+        const cached = this._summaryCache.get(el);
+        let summary;
+        if (cached && cached.sig === sig && cached.summary !== '[未命名提问]') {
+          summary = cached.summary;
+        } else {
+          summary = extractQuerySummary(el);
+          this._summaryCache.set(el, { sig, summary });
+        }
+        return {
+          element: el,
+          targetEl: resolveHighlightTarget(el),
+          summary
+        };
+      });
 
       const changed = forceReset || idChanged || !this._isSameItemList(this._items, nextItems);
       if (!changed) {
@@ -2288,13 +2474,25 @@
       global.removeEventListener('scroll', this._boundOnContainerScroll);
       clearTimeout(this._scrollThrottleTimer);
       this._scrollThrottleTimer = null;
+      if (this._scrollRafId !== null) {
+        cancelAnimationFrame(this._scrollRafId);
+        this._scrollRafId = null;
+      }
     }
 
     /**
-     * 120ms 节流刷新当前高亮条目
+     * >= 160ms 节流 + requestAnimationFrame 合并调度高亮测量，确保滚动期先批量读再批量写
      */
     _onScrollThrottled() {
       if (performance.now() < this._jumpLockUntil) return;
+
+      const scheduleInRaf = () => {
+        if (this._scrollRafId !== null) return;
+        this._scrollRafId = requestAnimationFrame(() => {
+          this._scrollRafId = null;
+          this._updateActiveIndex(false);
+        });
+      };
 
       const now = performance.now();
       const elapsed = now - this._lastScrollCalcAt;
@@ -2302,7 +2500,7 @@
         this._lastScrollCalcAt = now;
         clearTimeout(this._scrollThrottleTimer);
         this._scrollThrottleTimer = null;
-        this._updateActiveIndex(false);
+        scheduleInRaf();
         return;
       }
 
@@ -2310,19 +2508,20 @@
         this._scrollThrottleTimer = setTimeout(() => {
           this._scrollThrottleTimer = null;
           this._lastScrollCalcAt = performance.now();
-          this._updateActiveIndex(false);
+          scheduleInRaf();
         }, SCROLL_THROTTLE_MS - elapsed);
       }
     }
 
     /**
-     * 计算并更新当前视口所在的提问索引（兼顾长回复跨屏场景）
+     * 计算并更新当前视口所在的提问索引（在 rAF 中先一次性批量读取全部 rect，再执行高亮 DOM 写入）
      * @param {boolean} forceSync
      */
     _updateActiveIndex(forceSync) {
       const total = this._items.length;
       if (total === 0) return;
 
+      // Phase 1: 批量只读测量
       const scroller = this._observedScrollEl && this._observedScrollEl.isConnected
         ? this._observedScrollEl
         : null;
@@ -2330,16 +2529,21 @@
         ? scroller.getBoundingClientRect()
         : { top: 0, bottom: global.innerHeight || 800, height: global.innerHeight || 800 };
 
-      const anchorY = viewRect.top + viewRect.height * 0.35;
+      const itemRects = new Array(total);
+      for (let i = 0; i < total; i += 1) {
+        const el = this._items[i].element;
+        itemRects[i] = el && el.isConnected ? el.getBoundingClientRect() : null;
+      }
 
+      // Phase 2: 纯计算确定当前激活索引
+      const anchorY = viewRect.top + viewRect.height * 0.35;
       let bestVisibleIdx = -1;
       let bestVisibleDist = Infinity;
       let lastAboveIdx = -1;
 
       for (let i = 0; i < total; i += 1) {
-        const el = this._items[i].element;
-        if (!el || !el.isConnected) continue;
-        const rect = el.getBoundingClientRect();
+        const rect = itemRects[i];
+        if (!rect) continue;
 
         if (rect.top <= anchorY) {
           lastAboveIdx = i;
@@ -2365,6 +2569,7 @@
         nextIdx = bestVisibleIdx;
       }
 
+      // Phase 3: 批量 DOM 写入
       this._applyActiveIndex(nextIdx, forceSync);
     }
 

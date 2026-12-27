@@ -45,15 +45,33 @@
   const domLocator = new DomLocator();
 
   /**
-   * 统一将配置应用到主题引擎、局部氛围微效引擎、桌宠引擎与右侧对话导航
+   * 统一将配置应用到定位器、主题引擎、局部氛围微效引擎、桌宠引擎与右侧对话导航：
+   * - 当 config.enabled === false（总开关关闭）时：彻底断开全部 Observer、停止 rAF/视频/定时器、解绑高频全局监听并清理高开销 CSS class；
+   * - 当 config.enabled === true（重新开启）时：按需恢复挂载与定位同步。
    * @param {ReturnType<typeof Config.normalizeConfig>} config
    */
   function applyAllEngines(config) {
+    const isEnabled = Boolean(config && config.enabled);
+    if (!isEnabled) {
+      domLocator.setEnabled(false);
+    }
+
     themeEngine.apply(config);
     effectsEngine.apply(config);
     petEngine.apply(config);
     if (chatNav) {
       chatNav.apply(config);
+    }
+
+    if (isEnabled) {
+      domLocator.setEnabled(true);
+      // 若定位器已在运行且已缓存有效输入框，立即补发一次快照，确保从子开关重开（如特效/桌宠/边框）时 0ms 贴合
+      const snap = domLocator.getInputBox();
+      if (snap && snap.element && snap.element.isConnected && snap.rect) {
+        themeEngine.setInputBoxTarget(snap.element, snap.styleSnapshot);
+        effectsEngine.setInputBox(snap.element, snap.rect, snap.styleSnapshot);
+        petEngine.setInputBox(snap.element, snap.rect, snap.styleSnapshot);
+      }
     }
   }
 
@@ -361,7 +379,7 @@
 
     if (
       currentConfig.enabled &&
-      currentConfig.background.mode === 'image' &&
+      (currentConfig.background.mode === 'image' || currentConfig.background.mode === 'floating_cards') &&
       currentConfig.background.hasWallpaper &&
       !currentConfig.background.imageDataUrl
     ) {
@@ -444,19 +462,10 @@
   }
 
   /**
-   * Esc 快捷收起已展开的设置抽屉（不拦截 Gemini 原生快捷键）
-   */
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && panelUI && panelUI.isOpen()) {
-      panelUI.close();
-    }
-  });
-
-  /**
    * 轻量优先启动入口：
-   * 1. 先毫秒级读取 ghb_config 立即渲染护眼背景、侧边栏、边框与局部特效；
-   * 2. 仅当背景模式为 image 且已存壁纸时，再异步读取 ghb_wallpaper 平滑淡入；
-   * 3. DOM 就绪后仅挂载轻量悬浮球，设置抽屉延迟到首次点击再初始化。
+   * 1. 先毫秒级读取 ghb_config：若总开关关闭则全程不挂载任何 Observer、画布、视频与背景图层（零后台开销）；
+   * 2. 若总开关开启，立即渲染护眼背景、侧边栏、边框与局部特效，并按需异步淡入壁纸；
+   * 3. DOM 就绪后仅挂载轻量悬浮球，设置抽屉与 Esc 监听均延迟到首次展开时按需启用。
    */
   async function bootstrap() {
     themeEngine.init();
@@ -476,11 +485,24 @@
       }
     });
 
-    // 绑定输入框定位变化（驱动边框目标标记、四层氛围美学舞台与猫娘桌宠实时贴合）
-    domLocator.onInputBoxChange(({ element, rect }) => {
-      themeEngine.setInputBoxTarget(element);
-      effectsEngine.setInputBox(element, rect);
-      petEngine.setInputBox(element, rect);
+    // 绑定页面模式识别（标准聊天页启用全套增强；图片/风格画廊等非聊天子页自动静默退让，切回聊天页无感恢复）
+    if (typeof domLocator.onPageModeChange === 'function') {
+      domLocator.onPageModeChange((mode) => {
+        const isChat = mode === 'chat';
+        themeEngine.setPageActive(isChat);
+        effectsEngine.setPageActive(isChat);
+        petEngine.setPageActive(isChat);
+        if (chatNav && typeof chatNav.setPageActive === 'function') {
+          chatNav.setPageActive(isChat);
+        }
+      });
+    }
+
+    // 绑定输入框定位变化（消费 rAF 预读的 styleSnapshot，驱动边框标记、四层氛围美学舞台与猫娘桌宠零回流贴合）
+    domLocator.onInputBoxChange(({ element, rect, styleSnapshot }) => {
+      themeEngine.setInputBoxTarget(element, styleSnapshot);
+      effectsEngine.setInputBox(element, rect, styleSnapshot);
+      petEngine.setInputBox(element, rect, styleSnapshot);
       if (panelUI) {
         panelUI.setLocatorStatus({
           located: Boolean(element),
@@ -502,8 +524,6 @@
       }
     });
 
-    domLocator.start();
-
     try {
       currentConfig = await Storage.loadLightConfig();
     } catch (err) {
@@ -511,7 +531,7 @@
       currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
     }
 
-    // 毫秒级立即生效：护眼色、侧边栏、代码块柔化、输入框边框、局部微效
+    // 按总开关状态应用（enabled === false 时保持全部 Observer / 图层 / 全局监听零挂载）
     applyAllEngines(currentConfig);
 
     // 仅当当前模式真正需要壁纸时才异步读取 ghb_wallpaper 并淡入渲染

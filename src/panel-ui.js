@@ -36,6 +36,13 @@
     return `
       :host {
         all: initial;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        overflow: visible;
+        pointer-events: none !important;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         color-scheme: dark;
       }
@@ -46,8 +53,12 @@
 
       .ghb-root {
         position: fixed;
-        inset: 0;
-        pointer-events: none;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        overflow: visible;
+        pointer-events: none !important;
         font-size: 13px;
         line-height: 1.45;
         color: #f3f5f4;
@@ -106,7 +117,10 @@
       .ghb-fab.ghb-fab-disabled {
         opacity: 0.48;
         color: #9ba5a2;
-        background: rgba(32, 35, 42, 0.56);
+        background: rgba(32, 35, 42, 0.78);
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
       }
 
       .ghb-fab svg {
@@ -160,7 +174,7 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
-        pointer-events: none;
+        pointer-events: none !important;
         visibility: hidden;
         opacity: 0;
         transform: translate3d(0, 14px, 0) scale(0.97);
@@ -171,7 +185,7 @@
       }
 
       .ghb-drawer.ghb-open {
-        pointer-events: auto;
+        pointer-events: auto !important;
         visibility: visible;
         opacity: 1;
         transform: translate3d(0, 0, 0) scale(1);
@@ -3163,6 +3177,17 @@
     _bindFabDragEvents() {
       const fab = this._els.fab;
 
+      // 鼠标停在悬浮球上滚动滚轮时无缝转发给聊天主滚动容器
+      fab.addEventListener(
+        'wheel',
+        (event) => {
+          if (!this._isOpen && typeof GHB.forwardWheelToChatScroller === 'function') {
+            GHB.forwardWheelToChatScroller(event);
+          }
+        },
+        { passive: true }
+      );
+
       fab.addEventListener('pointerdown', (event) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
 
@@ -3824,6 +3849,16 @@
       this._isOpen = true;
       this._syncFabUI();
 
+      if (!this._boundEscKeyHandler) {
+        this._boundEscKeyHandler = (event) => {
+          if (event.key === 'Escape' && this._isOpen) {
+            this.close();
+          }
+        };
+      }
+      document.removeEventListener('keydown', this._boundEscKeyHandler);
+      document.addEventListener('keydown', this._boundEscKeyHandler);
+
       if (!this._els.drawer) return;
       this._els.drawer.setAttribute('aria-hidden', 'false');
       if (justMounted) {
@@ -3841,6 +3876,9 @@
     close() {
       if (!this._shadow) return;
       this._isOpen = false;
+      if (this._boundEscKeyHandler) {
+        document.removeEventListener('keydown', this._boundEscKeyHandler);
+      }
       this._syncFabUI();
       if (!this._drawerMounted || !this._els.drawer) return;
       this._els.drawer.classList.remove('ghb-open');

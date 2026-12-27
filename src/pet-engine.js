@@ -154,6 +154,7 @@
 
       // 配置快照
       this._masterEnabled = true;
+      this._pageActive = true;
       this._petConfig = Config.deepClone(Config.DEFAULT_CONFIG.pet);
 
       // 输入框目标与几何缓存
@@ -189,17 +190,33 @@
       this._boundPointerMove = (e) => this._handlePointerMove(e);
       this._boundPointerUp = (e) => this._handlePointerFinish(e, false);
       this._boundPointerCancel = (e) => this._handlePointerFinish(e, true);
+      this._boundHitboxWheel = (e) => {
+        if (typeof GHB.forwardWheelToChatScroller === 'function') {
+          GHB.forwardWheelToChatScroller(e);
+        }
+      };
     }
 
     /**
-     * 初始化引擎（仅挂生命周期监听，实际节点按配置按需挂载）
+     * 初始化入口（生命周期监听延迟到 apply(config) 确认桌宠启用时按需绑定）
      */
-    init() {
+    init() {}
+
+    _bindLifecycle() {
       if (!this._listeningLifecycle) {
         document.addEventListener('visibilitychange', this._boundVisibilityChange);
         global.addEventListener('pagehide', this._boundPageUnload);
         global.addEventListener('beforeunload', this._boundPageUnload);
         this._listeningLifecycle = true;
+      }
+    }
+
+    _unbindLifecycle() {
+      if (this._listeningLifecycle) {
+        document.removeEventListener('visibilitychange', this._boundVisibilityChange);
+        global.removeEventListener('pagehide', this._boundPageUnload);
+        global.removeEventListener('beforeunload', this._boundPageUnload);
+        this._listeningLifecycle = false;
       }
     }
 
@@ -286,12 +303,38 @@
       this._cancelPreloadSchedule();
       this._unmountStage();
       this._revokeAllBlobUrls();
+      this._unbindLifecycle();
+      this._inputEl = null;
+      this._inputRect = null;
+    }
 
-      if (this._listeningLifecycle) {
-        document.removeEventListener('visibilitychange', this._boundVisibilityChange);
-        global.removeEventListener('pagehide', this._boundPageUnload);
-        global.removeEventListener('beforeunload', this._boundPageUnload);
-        this._listeningLifecycle = false;
+    /**
+     * 切换标准聊天页 / 非聊天子页（如图片与风格画廊）激活状态：
+     * 非聊天子页立即暂停全部视频/精灵图循环并隐藏桌宠，切回聊天页自动按锚点恢复。
+     * @param {boolean} active
+     */
+    setPageActive(active) {
+      const next = Boolean(active);
+      if (next === this._pageActive) return;
+      this._pageActive = next;
+
+      if (!next) {
+        this._inputEl = null;
+        this._inputRect = null;
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
+        }
+        return;
+      }
+
+      if (this._isFeatureEnabled() && document.visibilityState !== 'hidden' && this._inputRect) {
+        this._ensureMounted();
+        this._syncActiveRenderer();
+        this._syncVisualAttrs();
+        this._syncPlaybackRate();
+        this._updatePosition();
+        this._resumeMedia();
       }
     }
 
@@ -464,7 +507,24 @@
       this._borderRadiusNum = normalized.inputBox ? normalized.inputBox.borderRadius : 24;
 
       if (!this._isFeatureEnabled()) {
+        this._cancelPreloadSchedule();
         this._unmountStage();
+        this._unbindLifecycle();
+        if (!this._masterEnabled) {
+          this._revokeAllBlobUrls();
+          this._inputEl = null;
+          this._inputRect = null;
+        }
+        return;
+      }
+
+      this._bindLifecycle();
+
+      if (!this._pageActive) {
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
+        }
         return;
       }
 
@@ -511,15 +571,36 @@
     }
 
     /**
-     * 接收来自 DomLocator 的输入框容器与实时坐标
+     * 接收来自 DomLocator 的输入框容器、实时坐标与预读样式快照（脱离文档或宽高无效时立即隐藏并暂停，杜绝悬空）
      * @param {HTMLElement | null} element
      * @param {{ top: number, right: number, bottom: number, left: number, width: number, height: number } | null} rect
+     * @param {{ borderRadiusNum?: number } | null} [styleSnapshot]
      */
-    setInputBox(element, rect) {
-      this._inputEl = element || null;
-      this._inputRect = rect ? { ...rect } : null;
+    setInputBox(element, rect, styleSnapshot) {
+      if (
+        !this._pageActive ||
+        !(element instanceof HTMLElement) ||
+        !element.isConnected ||
+        !rect ||
+        rect.width < 120 ||
+        rect.height < 36
+      ) {
+        this._inputEl = null;
+        this._inputRect = null;
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
+        }
+        return;
+      }
 
-      if (element && element.isConnected) {
+      const hadValidRect = Boolean(this._inputRect);
+      this._inputEl = element;
+      this._inputRect = { ...rect };
+
+      if (styleSnapshot && Number.isFinite(styleSnapshot.borderRadiusNum) && styleSnapshot.borderRadiusNum >= 8) {
+        this._borderRadiusNum = styleSnapshot.borderRadiusNum;
+      } else {
         try {
           const computed = global.getComputedStyle(element);
           const parsedRadius = parseFloat(computed.borderTopLeftRadius);
@@ -531,7 +612,7 @@
         }
       }
 
-      if (!this._isFeatureEnabled() || document.visibilityState === 'hidden') {
+      if (!this._isFeatureEnabled() || !this._pageActive || document.visibilityState === 'hidden') {
         return;
       }
 
@@ -547,6 +628,8 @@
 
       if (!wasMounted) {
         this._syncPlaybackForCurrentState(true);
+      } else if (!hadValidRect) {
+        this._resumeMedia();
       }
     }
 
@@ -831,27 +914,59 @@
      */
     _handleVisibilityChange() {
       if (!this._isFeatureEnabled()) {
+        this._cancelPreloadSchedule();
         this._unmountStage();
+        this._unbindLifecycle();
+        if (!this._masterEnabled) {
+          this._revokeAllBlobUrls();
+          this._inputEl = null;
+          this._inputRect = null;
+        }
         return;
       }
 
-      if (document.visibilityState === 'hidden') {
+      this._bindLifecycle();
+
+      if (!this._pageActive) {
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
+        }
+        return;
+      }
+
+      if (document.visibilityState === 'hidden' || !this._pageActive) {
         this._pauseAllMedia();
         return;
       }
 
-      if (this._inputEl && this._inputEl.isConnected) {
-        const r = this._inputEl.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          this._inputRect = {
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
-            left: r.left,
-            width: r.width,
-            height: r.height
-          };
+      if (!this._inputEl || !this._inputEl.isConnected) {
+        this._inputEl = null;
+        this._inputRect = null;
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
         }
+        return;
+      }
+
+      const r = this._inputEl.getBoundingClientRect();
+      if (r.width >= 120 && r.height >= 36) {
+        this._inputRect = {
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          left: r.left,
+          width: r.width,
+          height: r.height
+        };
+      } else {
+        this._inputRect = null;
+        this._pauseAllMedia();
+        if (this._stageEl) {
+          this._stageEl.style.display = 'none';
+        }
+        return;
       }
 
       this._ensureMounted();
@@ -943,6 +1058,7 @@
       hitbox.addEventListener('pointermove', this._boundPointerMove);
       hitbox.addEventListener('pointerup', this._boundPointerUp);
       hitbox.addEventListener('pointercancel', this._boundPointerCancel);
+      hitbox.addEventListener('wheel', this._boundHitboxWheel, { passive: true });
 
       stage.appendChild(mediaWrap);
       stage.appendChild(hitbox);
@@ -1062,6 +1178,7 @@
         this._hitboxEl.removeEventListener('pointermove', this._boundPointerMove);
         this._hitboxEl.removeEventListener('pointerup', this._boundPointerUp);
         this._hitboxEl.removeEventListener('pointercancel', this._boundPointerCancel);
+        this._hitboxEl.removeEventListener('wheel', this._boundHitboxWheel);
       }
 
       if (this._stageEl && this._stageEl.parentNode) {

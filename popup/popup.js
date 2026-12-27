@@ -29,7 +29,8 @@
   const MODE_LABELS = {
     native: '原生背景',
     solid: '护眼纯色',
-    image: '本地壁纸'
+    image: '柔光壁纸',
+    floating_cards: '高清浮卡'
   };
 
   /**

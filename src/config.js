@@ -549,8 +549,8 @@
       cardBgColor: '#FAF7F2',
       /** 高清浮卡模式：卡片不透明度（70 ~ 98 %，默认 88%） */
       cardOpacity: 88,
-      /** 高清浮卡模式：卡片毛玻璃模糊度（0 ~ 20 px，默认 12px） */
-      cardBlurPx: 12,
+      /** 高清浮卡模式：卡片毛玻璃模糊度（0 ~ 20 px，默认 6px 兼顾通透度与长对话滚动流畅度） */
+      cardBlurPx: 6,
       /** 高清浮卡模式：卡片边框小设计 'starlight_corner' | 'frost_edge' | 'bookmark' | 'glass_pure' */
       cardBorderStyle: 'starlight_corner',
       /** 高清浮卡模式：Gemini 回复卡片最大宽度档位 'compact'(660px) | 'medium'(760px) | 'wide'(880px) */
@@ -592,8 +592,8 @@
       borderColor2: '#F4A7D6',
       /** 输入框背景不透明度（30 ~ 100 %，默认 78%） */
       bgOpacity: 78,
-      /** 输入框毛玻璃模糊度（0 ~ 24 px，默认 14px） */
-      blurPx: 14,
+      /** 输入框毛玻璃模糊度（0 ~ 24 px，默认 10px） */
+      blurPx: 10,
       /** 输入框圆角弧度（16 ~ 36 px，默认 24px） */
       borderRadius: 24,
       /** 边框发光强度（0 ~ 100 %，默认 55%） */
