@@ -282,7 +282,7 @@
   }
 
   /**
-   * 独立持久化壁纸上传或清除操作（仅操作 ghb_wallpaper）
+   * 独立持久化壁纸上传或清除操作（仅操作 ghb_wallpaper，并同步刷新内存壁纸单例）
    * @param {{ dataUrl: string, meta: { name: string, width: number, height: number, sizeBytes: number } }} payload
    */
   async function handleWallpaperChange(payload) {
@@ -291,9 +291,15 @@
       if (payload && payload.dataUrl) {
         await Storage.saveWallpaper(payload.dataUrl, payload.meta);
         wallpaperLoaded = true;
+        currentConfig.background.imageDataUrl = payload.dataUrl;
+        currentConfig.background.hasWallpaper = true;
+        themeEngine.setWallpaper(payload.dataUrl);
       } else {
         await Storage.clearWallpaper();
         wallpaperLoaded = true;
+        currentConfig.background.imageDataUrl = '';
+        currentConfig.background.hasWallpaper = false;
+        themeEngine.setWallpaper('');
       }
     } finally {
       setTimeout(() => {
@@ -303,7 +309,7 @@
   }
 
   /**
-   * 重置全部配置（同时清空 ghb_config 与 ghb_wallpaper）
+   * 重置全部配置（同时清空 ghb_config 与 ghb_wallpaper，并同步刷新首屏镜像）
    */
   async function handleResetConfig() {
     clearTimeout(persistTimer);
@@ -314,6 +320,7 @@
       const fresh = await Storage.resetConfig();
       wallpaperLoaded = true;
       currentConfig = fresh;
+      themeEngine.setWallpaper('');
       applyAllEngines(fresh);
       if (panelUI) {
         panelUI.setConfig(fresh);
@@ -524,6 +531,7 @@
       }
     });
 
+    // 异步校验同步完整配置，并与 early-boot.js 的首屏镜像无闪烁对齐
     try {
       currentConfig = await Storage.loadLightConfig();
     } catch (err) {
@@ -531,10 +539,19 @@
       currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
     }
 
-    // 按总开关状态应用（enabled === false 时保持全部 Observer / 图层 / 全局监听零挂载）
+    // 同步当前初始页面模式到各引擎后再应用配置，避免在非聊天页误建图层
+    const initialIsChat = domLocator.getPageMode() === 'chat';
+    themeEngine.setPageActive(initialIsChat);
+    effectsEngine.setPageActive(initialIsChat);
+    petEngine.setPageActive(initialIsChat);
+    if (chatNav && typeof chatNav.setPageActive === 'function') {
+      chatNav.setPageActive(initialIsChat);
+    }
+
+    // 按总开关状态应用（enabled === false 时清除 early-boot 抢先状态并保持零挂载）
     applyAllEngines(currentConfig);
 
-    // 仅当当前模式真正需要壁纸时才异步读取 ghb_wallpaper 并淡入渲染
+    // 仅当当前模式真正需要壁纸时才由单一入口异步读取 ghb_wallpaper 一次，并转入内存 Blob URL 常驻缓存
     if (
       currentConfig.enabled &&
       (currentConfig.background.mode === 'image' || currentConfig.background.mode === 'floating_cards') &&

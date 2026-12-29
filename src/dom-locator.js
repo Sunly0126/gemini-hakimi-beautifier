@@ -153,11 +153,7 @@
     '[data-test-id*="media-gallery" i]'
   ].join(', ');
 
-  /** 标准聊天核心视图特征选择器 */
-  const CHAT_CORE_VIEW_SELECTOR =
-    'chat-window, input-area-v2, bard-input-area, user-query, model-response, zero-state';
-
-  /** MutationObserver 回调最小节流间隔（>= 150ms，设为 180ms） */
+  /** 稳态下 MutationObserver 回调最小节流间隔（>= 150ms，设为 180ms） */
   const MUTATION_THROTTLE_MS = 180;
   /** 触发坐标同步的最小像素阈值，避免亚像素抖动引起无效重绘 */
   const RECT_EPSILON = 0.5;
@@ -167,8 +163,6 @@
   const DELIVERED_IDLE_DELAY_MS = 3000;
   /** 发送瞬间乐观切入 thinking 后，若未检测到真正生成的自动回落超时（ms） */
   const OPTIMISTIC_THINKING_TTL_MS = 2500;
-  /** 首屏 DOM 挂载宽限期（ms）：在标准聊天 URL 下首屏挂载完成前保持护眼背景不闪白 */
-  const BOOT_CHAT_GRACE_MS = 1400;
 
   /**
    * 快速判断节点是否属于扩展自身注入的独立 DOM 容器（仅匹配 ghb- 前缀容器 ID 或 ShadowRoot，
@@ -516,7 +510,7 @@
       this._started = true;
       this._bootAt = performance.now();
       this._lastHref = global.location ? global.location.href : '';
-      const initialMode = this._detectPageMode(false);
+      const initialMode = this._detectPageMode();
       if (initialMode !== this._pageMode) {
         this._updatePageMode(initialMode);
       } else {
@@ -748,11 +742,14 @@
     }
 
     /**
-     * 综合 URL 路由与主内容区 DOM 特征识别当前页面是否为标准聊天页
-     * @param {boolean} allowDomAbsenceCheck 是否在无任何可见聊天容器时判定为 non-chat
+     * 综合 URL 路由与主内容区显式专页容器识别当前页面是否为标准聊天页：
+     * 1. 标准聊天路由（/、/app、/app/<id>、/gem/<id>、/share/<id>，含新对话与空对话初始态）默认保持 'chat'，
+     *    绝不在 SPA 切换重建 DOM 的空窗期反向猜测为 'non-chat' 导致误剥离全局皮肤；
+     * 2. 仅当 URL 命中非聊天黑名单/不在聊天白名单，或主内容区出现明确可见的独立非聊天专页容器
+     *    （如画廊、我的内容、Gems 管理器等）时，才判定为 'non-chat'。
      * @returns {'chat' | 'non-chat'}
      */
-    _detectPageMode(allowDomAbsenceCheck) {
+    _detectPageMode() {
       if (this._detectPageModeByUrlOnly() === 'non-chat') {
         return 'non-chat';
       }
@@ -761,7 +758,7 @@
         return 'chat';
       }
 
-      // 检查主内容区是否挂载了独立的图片/风格画廊、Gems 管理器等非聊天专页视图
+      // 仅当主内容区明确挂载了独立的图片/风格画廊、Gems 管理器等非聊天专页视图时才退让
       const specialViews = document.querySelectorAll(NON_CHAT_VIEW_COMBINED_SELECTOR);
       for (let i = 0; i < specialViews.length; i += 1) {
         const viewEl = specialViews[i];
@@ -777,33 +774,6 @@
         const r = viewEl.getBoundingClientRect();
         if (r.width > 160 && r.height > 160) {
           return 'non-chat';
-        }
-      }
-
-      // 首屏宽限期过后（或发生过 SPA 路由切换后），若主视图已渲染内容却不存在任何可见的标准聊天容器/输入区，自动退让
-      const pastBootGrace =
-        this._hasNavigated ||
-        (document.readyState === 'complete' && performance.now() - this._bootAt > BOOT_CHAT_GRACE_MS);
-
-      if (allowDomAbsenceCheck && pastBootGrace) {
-        const mainHost = document.querySelector('mat-sidenav-content, main');
-        if (mainHost instanceof HTMLElement && mainHost.children.length > 0) {
-          const hostRect = mainHost.getBoundingClientRect();
-          if (hostRect.width > 200 && hostRect.height > 200) {
-            const chatNodes = mainHost.querySelectorAll(CHAT_CORE_VIEW_SELECTOR);
-            let hasVisibleChatCore = false;
-            for (let i = 0; i < chatNodes.length; i += 1) {
-              const node = chatNodes[i];
-              const nr = node.getBoundingClientRect();
-              if (nr.width >= 120 && nr.height >= 36) {
-                hasVisibleChatCore = true;
-                break;
-              }
-            }
-            if (!hasVisibleChatCore) {
-              return 'non-chat';
-            }
-          }
         }
       }
 
@@ -940,6 +910,15 @@
         }
       }
       if (!hasRelevant) return;
+
+      // 未定位到输入框阶段（首屏加载或刚点击新开对话等待新输入框挂载）：跳过 180ms 节流，直接并入下一帧 rAF 极速贴合
+      if (!hasLocatedInput && this._pageMode === 'chat') {
+        clearTimeout(this._mutationThrottleTimer);
+        this._mutationThrottleTimer = null;
+        this._lastMutationRunAt = performance.now();
+        this._scheduleRefresh('mutation-fast', false);
+        return;
+      }
 
       this._onMutationThrottled();
     }
@@ -1171,7 +1150,7 @@
      */
     _refreshInRaf(reason) {
       // ---------- Phase 1: 纯读取阶段（绝不修改任何 DOM 属性或类名） ----------
-      const detectedMode = this._detectPageMode(true);
+      const detectedMode = this._detectPageMode();
       if (detectedMode !== this._pageMode) {
         this._updatePageMode(detectedMode);
         if (detectedMode === 'non-chat') {

@@ -29,6 +29,15 @@
         "styles/injected.css"
       ],
       "js": [
+        "src/early-boot.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": [
         "src/config.js",
         "src/storage.js",
         "src/dom-locator.js",
@@ -41,7 +50,7 @@
         "src/panel-ui.js",
         "src/content.js"
       ],
-      "run_at": "document_start"
+      "run_at": "document_end"
     }
   ],
   "web_accessible_resources": [

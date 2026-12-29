@@ -27,6 +27,78 @@
   const QUOTA_MESSAGE =
     '本地存储空间不足（Chrome 10MB 上限），请删除部分壁纸或自定义角色后再试';
   const QUOTA_HEADROOM_RATIO = 0.98;
+  const EARLY_BOOT_STORAGE_KEY =
+    (typeof global.__GHB_EARLY_BOOT_KEY__ === 'string' && global.__GHB_EARLY_BOOT_KEY__) ||
+    'ghb_early_boot_v1';
+
+  /**
+   * 仅在 gemini.google.com 域下安全写入 document_start 首屏轻量同步镜像（绝不含壁纸大图）
+   * @param {object} snapshot
+   */
+  function writeEarlyBootSnapshot(snapshot) {
+    try {
+      if (!global.location || global.location.hostname !== 'gemini.google.com') {
+        return;
+      }
+      if (!global.localStorage) return;
+      if (!snapshot || typeof snapshot !== 'object') {
+        global.localStorage.removeItem(EARLY_BOOT_STORAGE_KEY);
+        return;
+      }
+      global.localStorage.setItem(EARLY_BOOT_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch (_err) {
+      // 隐私模式或禁用站点存储时静默降级为纯 chrome.storage.local 启动
+    }
+  }
+
+  /**
+   * 清除 gemini.google.com 域下的首屏同步镜像
+   */
+  function clearEarlyBootSnapshot() {
+    try {
+      if (!global.location || global.location.hostname !== 'gemini.google.com') {
+        return;
+      }
+      if (!global.localStorage) return;
+      global.localStorage.removeItem(EARLY_BOOT_STORAGE_KEY);
+    } catch (_err) {
+      // 忽略异常
+    }
+  }
+
+  /**
+   * 纯内存将图片 DataURL 转换为 Blob（不经过 fetch，彻底规避页面 connect-src CSP 限制）
+   * @param {string} dataUrl
+   * @returns {Blob | null}
+   */
+  function dataUrlToBlob(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+      return null;
+    }
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx <= 0) return null;
+
+    const header = dataUrl.slice(5, commaIdx);
+    const payload = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/^([^;]+)/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'image/webp';
+    const isBase64 = /;base64/i.test(header);
+
+    try {
+      if (isBase64) {
+        const binary = global.atob(payload);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return new Blob([bytes], { type: mimeType });
+      }
+      return new Blob([decodeURIComponent(payload)], { type: mimeType });
+    } catch (_err) {
+      return null;
+    }
+  }
 
   /**
    * 判断错误是否为 chrome.storage 配额不足
@@ -774,8 +846,12 @@
   }
 
   GHB.Storage = {
+    EARLY_BOOT_STORAGE_KEY,
     safeStorageSet,
     isQuotaError,
+    writeEarlyBootSnapshot,
+    clearEarlyBootSnapshot,
+    dataUrlToBlob,
     loadLightConfig,
     saveLightConfig,
     loadWallpaper,

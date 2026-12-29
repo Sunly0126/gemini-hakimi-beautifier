@@ -11,6 +11,89 @@
   const BG_LAYER_ID = 'ghb-bg-layer';
   const EYECARE_LAYER_ID = 'ghb-eyecare-layer';
 
+  /** 需同步到 document_start 首屏轻量镜像（localStorage）的 <html> 类名集合 */
+  const EARLY_BOOT_CLASSES = Object.freeze([
+    'ghb-bg-active',
+    'ghb-bg-mode-solid',
+    'ghb-bg-mode-image',
+    'ghb-bg-mode-floating',
+    'ghb-bg-cards',
+    'ghb-bg-has-blur',
+    'ghb-sidebar-active',
+    'ghb-sidebar-mode-solid',
+    'ghb-eyecare-active',
+    'ghb-soft-code',
+    'ghb-input-active',
+    'ghb-input-style-starlight',
+    'ghb-input-style-morandi',
+    'ghb-input-style-frost',
+    'ghb-input-style-glass'
+  ]);
+
+  /** 需同步到首屏轻量镜像的 <html> 语义属性集合 */
+  const EARLY_BOOT_ATTRS = Object.freeze([
+    'data-ghb-bg-tone',
+    'data-ghb-card-tone',
+    'data-ghb-card-border',
+    'data-ghb-sidebar-tone',
+    'data-ghb-mobile-header-tone'
+  ]);
+
+  /** 需同步到首屏轻量镜像的关键 CSS 变量集合（严格排除 --ghb-bg-image 大图数据） */
+  const EARLY_BOOT_VARS = Object.freeze([
+    '--ghb-bg-color',
+    '--ghb-bg-gradient',
+    '--ghb-bg-blur',
+    '--ghb-bg-scale',
+    '--ghb-overlay-color',
+    '--ghb-surface-alpha',
+    '--ghb-header-alpha',
+    '--ghb-eyecare-alpha',
+    '--ghb-sidebar-bg',
+    '--ghb-sidebar-blur',
+    '--ghb-sidebar-border',
+    '--ghb-sidebar-hover',
+    '--ghb-sidebar-text',
+    '--ghb-sidebar-text-muted',
+    '--ghb-sidebar-icon',
+    '--ghb-mobile-header-bg',
+    '--ghb-mobile-header-border',
+    '--ghb-mobile-header-text',
+    '--ghb-mobile-header-icon',
+    '--ghb-mobile-header-hover',
+    '--ghb-input-bg',
+    '--ghb-input-blur',
+    '--ghb-input-radius',
+    '--ghb-input-glow-alpha',
+    '--ghb-input-glow-spread',
+    '--ghb-border-c1',
+    '--ghb-border-c2',
+    '--ghb-border-cmid',
+    '--ghb-border-c1-rgb',
+    '--ghb-border-c2-rgb',
+    '--ghb-border-frost-1',
+    '--ghb-border-frost-2',
+    '--ghb-card-bg',
+    '--ghb-user-card-bg',
+    '--ghb-card-blur',
+    '--ghb-card-max-width',
+    '--ghb-card-text',
+    '--ghb-card-text-muted',
+    '--ghb-card-heading',
+    '--ghb-card-link',
+    '--ghb-card-code-inline-bg',
+    '--ghb-card-code-inline-text',
+    '--ghb-card-quote-bg',
+    '--ghb-card-quote-border',
+    '--ghb-card-table-border',
+    '--ghb-card-table-head-bg',
+    '--ghb-card-shadow',
+    '--ghb-user-card-shadow'
+  ]);
+
+  /** Blob URL 图像解码与 CSP 兼容探针超时时间（ms） */
+  const WALLPAPER_PROBE_TIMEOUT_MS = 4000;
+
   class ThemeEngine {
     constructor() {
       this._currentConfig = Config.deepClone(Config.DEFAULT_CONFIG);
@@ -22,29 +105,51 @@
       this._inputCardEl = null;
       this._interactionState = 'idle';
       this._pageActive = true;
-      this._lastBgImageUrl = '';
-      this._cachedWallpaperUrl = '';
-      this._autoLoadingWallpaper = false;
+      this._appliedThemeReady = false;
+      this._dirtyWhileInactive = false;
+
+      // 壁纸内存单例缓存（优先 Blob URL，若被页面 CSP 拦截或解码失败自动回退内存 DataURL）
+      this._wallpaperSourceDataUrl = '';
+      this._wallpaperBlobUrl = '';
+      this._wallpaperRenderUrl = '';
+      this._wallpaperAppliedUrl = '';
+      this._wallpaperBlobUnsupported = false;
+      this._wallpaperResolveToken = 0;
+
       this._fadeInRafId = null;
       this._themeObserver = null;
       this._mediaQuery = null;
+      this._lastEarlyBootJson = '';
+      this._listeningUnload = false;
       this._boundRefreshPageTheme = () => this._syncPageThemeAttribute();
+      this._boundPageUnload = () => this._revokeWallpaperBlobUrl();
     }
 
     /**
      * 初始化入口（图层与 MutationObserver 延迟至 apply(config) 确认 enabled === true 时按需挂载）
      */
-    init() {}
+    init() {
+      if (!this._listeningUnload) {
+        global.addEventListener('pagehide', this._boundPageUnload);
+        global.addEventListener('beforeunload', this._boundPageUnload);
+        this._listeningUnload = true;
+      }
+    }
 
     /**
-     * 确保底层全视口背景节点（图/遮罩/统一柔光面）与顶层护眼滤镜节点已挂载在 <html> 下
+     * 确保底层全视口背景节点（图/遮罩/统一柔光面）与顶层护眼滤镜节点常驻挂载在 document.documentElement 下：
+     * - 直接复用 early-boot.js 已创建的持久化固定层，杜绝二次重建闪烁；
+     * - 若节点被外部意外移出 <html>，平滑移回而不销毁内容。
      */
     _ensureLayers() {
       const root = document.documentElement;
       if (!root) return;
 
-      // 1. 底层全视口背景容器
-      let bgLayer = document.getElementById(BG_LAYER_ID);
+      // 1. 底层全视口背景容器（独立于 <body> 与 Gemini Angular 根节点之外）
+      let bgLayer = this._bgLayer && this._bgLayer.isConnected
+        ? this._bgLayer
+        : document.getElementById(BG_LAYER_ID);
+
       if (!bgLayer) {
         bgLayer = document.createElement('div');
         bgLayer.id = BG_LAYER_ID;
@@ -63,10 +168,25 @@
         bgLayer.appendChild(overlayEl);
         bgLayer.appendChild(surfaceEl);
         root.appendChild(bgLayer);
-      } else if (!bgLayer.querySelector('.ghb-bg-surface')) {
-        const surfaceEl = document.createElement('div');
-        surfaceEl.className = 'ghb-bg-surface';
-        bgLayer.appendChild(surfaceEl);
+      } else {
+        if (!bgLayer.querySelector('.ghb-bg-image')) {
+          const imageEl = document.createElement('div');
+          imageEl.className = 'ghb-bg-image';
+          bgLayer.appendChild(imageEl);
+        }
+        if (!bgLayer.querySelector('.ghb-bg-overlay')) {
+          const overlayEl = document.createElement('div');
+          overlayEl.className = 'ghb-bg-overlay';
+          bgLayer.appendChild(overlayEl);
+        }
+        if (!bgLayer.querySelector('.ghb-bg-surface')) {
+          const surfaceEl = document.createElement('div');
+          surfaceEl.className = 'ghb-bg-surface';
+          bgLayer.appendChild(surfaceEl);
+        }
+        if (bgLayer.parentNode !== root) {
+          root.appendChild(bgLayer);
+        }
       }
 
       this._bgLayer = bgLayer;
@@ -75,11 +195,16 @@
       this._bgSurfaceEl = bgLayer.querySelector('.ghb-bg-surface');
 
       // 2. 顶层护眼滤镜层
-      let eyeCareLayer = document.getElementById(EYECARE_LAYER_ID);
+      let eyeCareLayer = this._eyeCareLayer && this._eyeCareLayer.isConnected
+        ? this._eyeCareLayer
+        : document.getElementById(EYECARE_LAYER_ID);
+
       if (!eyeCareLayer) {
         eyeCareLayer = document.createElement('div');
         eyeCareLayer.id = EYECARE_LAYER_ID;
         eyeCareLayer.setAttribute('aria-hidden', 'true');
+        root.appendChild(eyeCareLayer);
+      } else if (eyeCareLayer.parentNode !== root) {
         root.appendChild(eyeCareLayer);
       }
 
@@ -165,6 +290,7 @@
       if (prevTheme && this._currentConfig && this._currentConfig.enabled && this._pageActive) {
         this._applySidebar(root, this._currentConfig.sidebar, this._currentConfig.background);
         this._applyInputBox(root, this._currentConfig.inputBox);
+        this._syncEarlyBootSnapshot(root, this._currentConfig);
       }
     }
 
@@ -213,7 +339,130 @@
     }
 
     /**
-     * 将完整配置实时应用到页面（总开关 enabled === false 时彻底断开观察器、移除图层与全部自定义 class/属性）
+     * 将当前生效的轻量主题状态同步镜像到 gemini.google.com 域下 localStorage，
+     * 供下次冷启动 document_start 阶段 0ms 抢先盖住原皮肤（绝不写入壁纸大图数据）。
+     * @param {HTMLElement} root
+     * @param {ReturnType<typeof Config.normalizeConfig>} config
+     */
+    _syncEarlyBootSnapshot(root, config) {
+      const Storage = GHB.Storage;
+      if (!Storage || typeof Storage.writeEarlyBootSnapshot !== 'function') return;
+
+      let snapshot;
+      if (!config || !config.enabled) {
+        snapshot = { v: 1, enabled: false };
+      } else {
+        const classes = [];
+        for (let i = 0; i < EARLY_BOOT_CLASSES.length; i += 1) {
+          const cls = EARLY_BOOT_CLASSES[i];
+          if (root.classList.contains(cls)) {
+            classes.push(cls);
+          }
+        }
+
+        const attrs = {};
+        for (let i = 0; i < EARLY_BOOT_ATTRS.length; i += 1) {
+          const attr = EARLY_BOOT_ATTRS[i];
+          const val = root.getAttribute(attr);
+          if (val) {
+            attrs[attr] = val;
+          }
+        }
+
+        const vars = {};
+        for (let i = 0; i < EARLY_BOOT_VARS.length; i += 1) {
+          const key = EARLY_BOOT_VARS[i];
+          const val = root.style.getPropertyValue(key);
+          if (val) {
+            vars[key] = val.trim();
+          }
+        }
+
+        const pageTheme = root.getAttribute('data-ghb-page-theme') || this._detectPageTheme();
+        snapshot = {
+          v: 1,
+          enabled: true,
+          bgMode: config.background.mode,
+          hasWallpaper: Boolean(config.background.hasWallpaper),
+          pageTheme: pageTheme === 'dark' ? 'dark' : 'light',
+          classes,
+          attrs,
+          vars
+        };
+      }
+
+      let serialized = '';
+      try {
+        serialized = JSON.stringify(snapshot);
+      } catch (_err) {
+        return;
+      }
+      if (serialized === this._lastEarlyBootJson) return;
+      this._lastEarlyBootJson = serialized;
+      Storage.writeEarlyBootSnapshot(snapshot);
+    }
+
+    /**
+     * 安全释放当前内存中缓存的壁纸 Blob URL（仅在更换/清除壁纸、关闭总开关或卸载页面时调用）
+     */
+    _revokeWallpaperBlobUrl() {
+      if (this._wallpaperBlobUrl) {
+        try {
+          URL.revokeObjectURL(this._wallpaperBlobUrl);
+        } catch (_err) {
+          // 忽略释放异常
+        }
+        this._wallpaperBlobUrl = '';
+      }
+    }
+
+    /**
+     * 探测图片 URL 是否可被页面 CSP（img-src）放行并成功解码（兼顾 GPU 预解码，零闪烁上屏）
+     * @param {string} url
+     * @returns {Promise<boolean>}
+     */
+    _probeImageUrl(url) {
+      return new Promise((resolve) => {
+        if (!url) {
+          resolve(false);
+          return;
+        }
+        let settled = false;
+        const img = new Image();
+        img.decoding = 'async';
+
+        const finish = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          img.onload = null;
+          img.onerror = null;
+          resolve(ok);
+        };
+
+        const timer = setTimeout(() => finish(false), WALLPAPER_PROBE_TIMEOUT_MS);
+
+        img.onload = () => {
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            if (typeof img.decode === 'function') {
+              img.decode().then(() => finish(true)).catch(() => finish(true));
+            } else {
+              finish(true);
+            }
+          } else {
+            finish(false);
+          }
+        };
+        img.onerror = () => finish(false);
+        img.src = url;
+      });
+    }
+
+    /**
+     * 将完整配置实时应用到页面：
+     * - 总开关 enabled === false 时彻底断开观察器、移除图层、释放壁纸内存并清除全部自定义 class/属性；
+     * - non-chat 非聊天子页仅切换 html[data-ghb-page-mode="non-chat"] 实现 CSS 静默退让，
+     *   绝不销毁全局层、主题变量与壁纸内存缓存，切回 chat 时 0ms 原地瞬时恢复。
      * @param {ReturnType<typeof Config.normalizeConfig>} rawConfig
      */
     apply(rawConfig) {
@@ -230,7 +479,8 @@
           this._inputCardEl.removeAttribute('data-ghb-ai-state');
           this._inputCardEl = null;
         }
-        this._clearBackground(root);
+        root.classList.remove('ghb-input-located');
+        this._clearBackground(root, true);
         this._clearSidebar(root);
         this._clearInputBox(root);
         this._clearEyeCare(root);
@@ -238,18 +488,26 @@
         root.removeAttribute('data-ghb-page-theme');
         root.removeAttribute('data-ghb-ai-state');
         this._removeLayers();
+        this._appliedThemeReady = false;
+        this._dirtyWhileInactive = false;
+        this._syncEarlyBootSnapshot(root, config);
         return;
+      }
+
+      // 若调用方传入了新壁纸 DataURL 或明确清除了壁纸，同步更新内存壁纸单例（绝不绕过 Blob URL 缓存）
+      if (config.background.imageDataUrl && config.background.imageDataUrl !== this._wallpaperSourceDataUrl) {
+        this.setWallpaper(config.background.imageDataUrl);
+      } else if (!config.background.hasWallpaper && this._wallpaperSourceDataUrl) {
+        this.setWallpaper('');
       }
 
       this._startPageThemeWatcher();
       this._syncPageThemeAttribute();
       root.setAttribute('data-ghb-page-mode', this._pageActive ? 'chat' : 'non-chat');
 
+      // 非聊天子页静默退让：不清空已有全局层、样式变量与壁纸缓存；记录脏标记待切回 chat 时按需刷新
       if (!this._pageActive) {
-        this._clearBackground(root);
-        this._clearSidebar(root);
-        this._clearInputBox(root);
-        this._clearEyeCare(root);
+        this._dirtyWhileInactive = true;
         return;
       }
 
@@ -258,23 +516,51 @@
       this._applySidebar(root, config.sidebar, config.background);
       this._applyInputBox(root, config.inputBox);
       this._applyEyeCare(root, config.eyeCare);
+      this._appliedThemeReady = true;
+      this._dirtyWhileInactive = false;
+      this._syncEarlyBootSnapshot(root, config);
     }
 
     /**
      * 切换标准聊天页 / 非聊天子页（如图片与风格画廊）激活状态：
-     * 非聊天子页自动移除背景、浅色侧边栏强制深字与护眼层，杜绝污染画廊深色排版；切回聊天页自动无感恢复。
+     * - 切入 non-chat：仅切换 data-ghb-page-mode="non-chat" 让 CSS 全面静默退让回原生外观，
+     *   保留持久化全局层、CSS 变量及内存壁纸 Blob URL 不销毁；
+     * - 切回 chat：改回 data-ghb-page-mode="chat" 0ms 原地瞬时恢复，绝不重解码、绝不重淡入壁纸。
      * @param {boolean} active
      */
     setPageActive(active) {
       const next = Boolean(active);
       if (next === this._pageActive) return;
       this._pageActive = next;
-      if (!next && this._inputCardEl) {
-        this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
-        this._inputCardEl.removeAttribute('data-ghb-ai-state');
-        this._inputCardEl = null;
+
+      const root = document.documentElement;
+      if (!root) return;
+
+      if (!next) {
+        if (this._inputCardEl) {
+          this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
+          this._inputCardEl.removeAttribute('data-ghb-ai-state');
+          this._inputCardEl = null;
+        }
+        root.classList.remove('ghb-input-located');
+        if (this._currentConfig && this._currentConfig.enabled) {
+          root.setAttribute('data-ghb-page-mode', 'non-chat');
+        }
+        return;
       }
-      this.apply(this._currentConfig);
+
+      if (!this._currentConfig || !this._currentConfig.enabled) {
+        return;
+      }
+
+      root.setAttribute('data-ghb-page-mode', 'chat');
+
+      // 若在非聊天页期间从未应用过主题，或期间发生过配置变更，则执行一次轻量同步（仍复用内存壁纸缓存）
+      if (!this._appliedThemeReady || this._dirtyWhileInactive) {
+        this.apply(this._currentConfig);
+      } else {
+        this._ensureLayers();
+      }
     }
 
     /**
@@ -283,12 +569,14 @@
      * @param {{ isStaticPosition?: boolean } | null} [styleSnapshot]
      */
     setInputBoxTarget(element, styleSnapshot) {
+      const root = document.documentElement;
       if (!this._currentConfig || !this._currentConfig.enabled) {
         if (this._inputCardEl) {
           this._inputCardEl.classList.remove('ghb-input-card', 'ghb-input-rel');
           this._inputCardEl.removeAttribute('data-ghb-ai-state');
           this._inputCardEl = null;
         }
+        if (root) root.classList.remove('ghb-input-located');
         return;
       }
       if (element === this._inputCardEl) return;
@@ -316,9 +604,11 @@
           this._inputCardEl.classList.add('ghb-input-rel');
         }
         this._inputCardEl.setAttribute('data-ghb-ai-state', this._interactionState);
+        if (root) root.classList.add('ghb-input-located');
+      } else if (root) {
+        root.classList.remove('ghb-input-located');
       }
 
-      const root = document.documentElement;
       if (root && this._currentConfig && this._currentConfig.enabled && this._pageActive) {
         this._applyInputBox(root, this._currentConfig.inputBox);
       }
@@ -338,60 +628,151 @@
     }
 
     /**
-     * 异步淡入注入独立加载的壁纸 DataURL（用于首屏轻量启动后平滑淡入渲染，同时支持柔光壁纸与高清浮卡）
+     * 注入或更新内存壁纸单例缓存：
+     * 1. 优先通过纯内存 Blob + URL.createObjectURL 生成短 URL 并经 Image 探针验证页面 CSP（img-src）与解码；
+     * 2. 若页面 CSP 拦截 blob: 或解码失败，自动回退至内存缓存的 DataURL，保证壁纸 100% 必出；
+     * 3. 切对话/滑块微调时如壁纸源未变更则直接复用现有内存缓存，零重复解码与零闪烁。
      * @param {string} dataUrl
      */
     setWallpaper(dataUrl) {
       const safeUrl = typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : '';
-      this._cachedWallpaperUrl = safeUrl;
       this._currentConfig.background.imageDataUrl = safeUrl;
       this._currentConfig.background.hasWallpaper = Boolean(safeUrl);
 
       const root = document.documentElement;
-      if (!root || !this._currentConfig.enabled || !this._pageActive) return;
-      const mode = this._currentConfig.background.mode;
-      if (mode === 'image' || mode === 'floating_cards') {
-        this._applyBackground(root, this._currentConfig.background);
+
+      // 情况 1：清除壁纸
+      if (!safeUrl) {
+        this._wallpaperResolveToken += 1;
+        this._wallpaperSourceDataUrl = '';
+        this._wallpaperRenderUrl = '';
+        this._wallpaperAppliedUrl = '';
+        this._revokeWallpaperBlobUrl();
+        if (root) {
+          root.style.setProperty('--ghb-bg-image', 'none');
+          root.classList.remove('ghb-bg-image-ready');
+        }
+        return;
       }
-    }
 
-    /**
-     * 兜底按需异步从独立存储 ghb_wallpaper 加载壁纸（确保高清浮卡模式刷新首屏也能无缝复用已存壁纸）
-     */
-    _ensureWallpaperAsync() {
-      if (this._autoLoadingWallpaper) return;
-      const Storage = GHB.Storage;
-      if (!Storage || typeof Storage.loadWallpaper !== 'function') return;
-
-      this._autoLoadingWallpaper = true;
-      Storage.loadWallpaper()
-        .then((wp) => {
-          const dataUrl = wp && typeof wp.dataUrl === 'string' ? wp.dataUrl : '';
-          if (dataUrl) {
-            this.setWallpaper(dataUrl);
-          } else {
-            this._cachedWallpaperUrl = '';
-            this._currentConfig.background.hasWallpaper = false;
+      // 情况 2：同图命中内存缓存，零重复转换与零重新解码
+      if (safeUrl === this._wallpaperSourceDataUrl && this._wallpaperRenderUrl) {
+        if (root && this._currentConfig.enabled && this._pageActive) {
+          const mode = this._currentConfig.background.mode;
+          if (mode === 'image' || mode === 'floating_cards') {
+            this._applyWallpaperImageLayer(root, this._wallpaperRenderUrl);
           }
-        })
-        .catch((err) => {
-          console.warn('[GHB ThemeEngine] 自动读取壁纸失败:', err);
-        })
-        .finally(() => {
-          this._autoLoadingWallpaper = false;
-        });
+        }
+        return;
+      }
+
+      // 情况 3：首次载入或用户主动更换新壁纸
+      const token = ++this._wallpaperResolveToken;
+      this._wallpaperSourceDataUrl = safeUrl;
+
+      const commitRenderUrl = (renderUrl, nextBlobUrl) => {
+        if (token !== this._wallpaperResolveToken) {
+          if (nextBlobUrl) {
+            try {
+              URL.revokeObjectURL(nextBlobUrl);
+            } catch (_err) {
+              // 忽略过期 Blob 释放异常
+            }
+          }
+          return;
+        }
+
+        const prevBlobUrl = this._wallpaperBlobUrl;
+        this._wallpaperBlobUrl = nextBlobUrl || '';
+        this._wallpaperRenderUrl = renderUrl;
+
+        const curRoot = document.documentElement;
+        if (curRoot && this._currentConfig.enabled) {
+          const mode = this._currentConfig.background.mode;
+          if (mode === 'image' || mode === 'floating_cards') {
+            this._applyWallpaperImageLayer(curRoot, renderUrl);
+          }
+        }
+
+        // 待新壁纸已切换生效后再释放旧 Blob URL，避免切换瞬间闪黑
+        if (prevBlobUrl && prevBlobUrl !== this._wallpaperBlobUrl) {
+          setTimeout(() => {
+            try {
+              URL.revokeObjectURL(prevBlobUrl);
+            } catch (_err) {
+              // 忽略释放异常
+            }
+          }, 500);
+        }
+      };
+
+      const Storage = GHB.Storage;
+      const canTryBlob =
+        !this._wallpaperBlobUnsupported &&
+        Storage &&
+        typeof Storage.dataUrlToBlob === 'function' &&
+        typeof URL !== 'undefined' &&
+        typeof URL.createObjectURL === 'function';
+
+      if (canTryBlob) {
+        const blob = Storage.dataUrlToBlob(safeUrl);
+        if (blob) {
+          let nextBlobUrl = '';
+          try {
+            nextBlobUrl = URL.createObjectURL(blob);
+          } catch (_err) {
+            nextBlobUrl = '';
+          }
+
+          if (nextBlobUrl) {
+            this._probeImageUrl(nextBlobUrl).then((ok) => {
+              if (token !== this._wallpaperResolveToken) {
+                try {
+                  URL.revokeObjectURL(nextBlobUrl);
+                } catch (_err) {
+                  // 忽略
+                }
+                return;
+              }
+              if (ok) {
+                commitRenderUrl(nextBlobUrl, nextBlobUrl);
+              } else {
+                // 页面 CSP 拦截 blob: 或解码失败，自动无缝回退至内存缓存 DataURL
+                try {
+                  URL.revokeObjectURL(nextBlobUrl);
+                } catch (_err) {
+                  // 忽略
+                }
+                this._wallpaperBlobUnsupported = true;
+                console.info(
+                  '[GHB ThemeEngine] 检测到页面环境不兼容 blob: 壁纸，已自动回退至内存 DataURL 渲染'
+                );
+                commitRenderUrl(safeUrl, '');
+              }
+            });
+            return;
+          }
+        }
+      }
+
+      // 回退路径：直接使用内存缓存的 DataURL（同样长驻内存，切对话绝不清空重解码）
+      commitRenderUrl(safeUrl, '');
     }
 
     /**
-     * 将壁纸 DataURL 平滑淡入到全视口背景图节点（跨柔光壁纸与高清浮卡共用，避免重复解码大图）
+     * 将已缓存的壁纸 URL（优先 Blob URL，降级为 DataURL）平滑应用到全视口背景图节点：
+     * 相同 URL 时直接复用当前合成纹理，绝不重置 opacity 或重播淡入动画。
      * @param {HTMLElement} root
      * @param {string} imageUrl
      */
     _applyWallpaperImageLayer(root, imageUrl) {
       if (imageUrl) {
-        if (this._lastBgImageUrl !== imageUrl) {
-          this._lastBgImageUrl = imageUrl;
-          root.classList.remove('ghb-bg-image-ready');
+        if (this._wallpaperAppliedUrl !== imageUrl) {
+          const isFirstReveal = !this._wallpaperAppliedUrl;
+          this._wallpaperAppliedUrl = imageUrl;
+          if (isFirstReveal) {
+            root.classList.remove('ghb-bg-image-ready');
+          }
           root.style.setProperty('--ghb-bg-image', `url("${imageUrl}")`);
           if (this._fadeInRafId !== null) {
             cancelAnimationFrame(this._fadeInRafId);
@@ -401,7 +782,7 @@
             if (
               (root.classList.contains('ghb-bg-mode-image') ||
                 root.classList.contains('ghb-bg-mode-floating')) &&
-              this._lastBgImageUrl
+              this._wallpaperAppliedUrl
             ) {
               root.classList.add('ghb-bg-image-ready');
             }
@@ -410,8 +791,8 @@
           root.classList.add('ghb-bg-image-ready');
         }
       } else {
-        if (this._lastBgImageUrl) {
-          this._lastBgImageUrl = '';
+        if (this._wallpaperAppliedUrl) {
+          this._wallpaperAppliedUrl = '';
           root.style.setProperty('--ghb-bg-image', 'none');
         }
         root.classList.remove('ghb-bg-image-ready');
@@ -501,25 +882,16 @@
 
     /**
      * 应用背景四模式（native / solid[pure|gradient] / image / floating_cards）
-     * 支持壁纸异步加载期间的护眼底色过渡与平滑淡入，且缓存壁纸 URL 避免调节滑块时重复解析大图。
+     * 全程消费内存中已缓存的壁纸渲染地址（优先 Blob URL，降级为 DataURL），
+     * 绝不在此处二次读取 chrome.storage.local，也不因切换模式销毁内存壁纸缓存。
      * @param {HTMLElement} root
      * @param {typeof Config.DEFAULT_CONFIG.background} bg
      */
     _applyBackground(root, bg) {
-      if (bg.imageDataUrl) {
-        this._cachedWallpaperUrl = bg.imageDataUrl;
-      } else if (!bg.hasWallpaper) {
-        this._cachedWallpaperUrl = '';
-      }
-
-      const resolvedImageUrl = bg.imageDataUrl || (bg.hasWallpaper ? this._cachedWallpaperUrl : '');
+      const resolvedImageUrl = bg.hasWallpaper ? this._wallpaperRenderUrl : '';
       const hasImage = Boolean(resolvedImageUrl);
       const pendingWallpaper =
         (bg.mode === 'image' || bg.mode === 'floating_cards') && !hasImage && Boolean(bg.hasWallpaper);
-
-      if (pendingWallpaper) {
-        this._ensureWallpaperAsync();
-      }
 
       const effectiveMode =
         bg.mode === 'floating_cards'
@@ -531,28 +903,23 @@
           : 'native';
 
       if (effectiveMode === 'native') {
-        this._clearBackground(root);
+        this._clearBackground(root, false);
         return;
       }
 
       root.classList.add('ghb-bg-active');
 
-      // 模式 1：护眼纯色 / 渐变色（全屏纯净呈现，不叠加多余白雾或遮罩层）
+      // 模式 1：护眼纯色 / 渐变色（全屏纯净呈现，保留内存壁纸缓存不销毁，切回壁纸模式 0ms 瞬时恢复）
       if (effectiveMode === 'solid') {
         root.classList.remove(
           'ghb-bg-mode-image',
           'ghb-bg-mode-floating',
           'ghb-bg-cards',
-          'ghb-bg-image-ready',
           'ghb-bg-has-blur'
         );
         root.removeAttribute('data-ghb-card-tone');
         root.removeAttribute('data-ghb-card-border');
         root.classList.add('ghb-bg-mode-solid');
-        if (this._lastBgImageUrl) {
-          this._lastBgImageUrl = '';
-          root.style.setProperty('--ghb-bg-image', 'none');
-        }
         root.style.setProperty('--ghb-bg-blur', '0px');
         root.style.setProperty('--ghb-bg-scale', '1');
         root.style.setProperty('--ghb-overlay-color', 'rgba(14, 17, 24, 0)');
@@ -824,28 +1191,35 @@
     /**
      * 清除自定义背景，100% 还原 Gemini 原生样式
      * @param {HTMLElement} root
+     * @param {boolean} [releaseWallpaperMemory] 仅总开关关闭或销毁时才释放内存壁纸 Blob URL
      */
-    _clearBackground(root) {
+    _clearBackground(root, releaseWallpaperMemory = false) {
       if (this._fadeInRafId !== null) {
         cancelAnimationFrame(this._fadeInRafId);
         this._fadeInRafId = null;
       }
-      this._lastBgImageUrl = '';
       root.classList.remove(
         'ghb-bg-active',
         'ghb-bg-mode-solid',
         'ghb-bg-mode-image',
         'ghb-bg-mode-floating',
         'ghb-bg-cards',
-        'ghb-bg-image-ready',
         'ghb-bg-has-blur'
       );
+      if (releaseWallpaperMemory) {
+        this._wallpaperResolveToken += 1;
+        this._wallpaperSourceDataUrl = '';
+        this._wallpaperRenderUrl = '';
+        this._wallpaperAppliedUrl = '';
+        this._revokeWallpaperBlobUrl();
+        root.classList.remove('ghb-bg-image-ready');
+        root.style.setProperty('--ghb-bg-image', 'none');
+      }
       root.removeAttribute('data-ghb-bg-tone');
       root.removeAttribute('data-ghb-card-tone');
       root.removeAttribute('data-ghb-card-border');
       root.style.setProperty('--ghb-bg-color', 'transparent');
       root.style.setProperty('--ghb-bg-gradient', 'none');
-      root.style.setProperty('--ghb-bg-image', 'none');
       root.style.setProperty('--ghb-bg-blur', '0px');
       root.style.setProperty('--ghb-bg-scale', '1');
       root.style.setProperty('--ghb-overlay-color', 'rgba(14, 17, 24, 0)');
@@ -889,6 +1263,13 @@
       if (this._fadeInRafId !== null) {
         cancelAnimationFrame(this._fadeInRafId);
         this._fadeInRafId = null;
+      }
+      this._wallpaperResolveToken += 1;
+      this._revokeWallpaperBlobUrl();
+      if (this._listeningUnload) {
+        global.removeEventListener('pagehide', this._boundPageUnload);
+        global.removeEventListener('beforeunload', this._boundPageUnload);
+        this._listeningUnload = false;
       }
       this._stopPageThemeWatcher();
       this._removeLayers();

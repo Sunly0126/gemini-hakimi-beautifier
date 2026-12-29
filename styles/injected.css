@@ -73,11 +73,12 @@
   --ghb-user-card-shadow: 0 7px 20px rgba(15, 23, 42, 0.085), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
-/* 非聊天子页（如图片/风格画廊）硬性静默保护：隐藏全部扩展装饰舞台 */
+/* 非聊天子页（如图片/风格画廊）硬性静默保护：隐藏全部扩展装饰舞台，确保原地保留全局状态不销毁也能 100% 退让回原生外观 */
 html[data-ghb-page-mode="non-chat"] #ghb-bg-layer,
 html[data-ghb-page-mode="non-chat"] #ghb-eyecare-layer,
 html[data-ghb-page-mode="non-chat"] #ghb-fx-stage,
-html[data-ghb-page-mode="non-chat"] #ghb-pet-stage {
+html[data-ghb-page-mode="non-chat"] #ghb-pet-stage,
+html[data-ghb-page-mode="non-chat"] #ghb-nav-host {
   display: none !important;
 }
 
@@ -130,7 +131,7 @@ html[data-ghb-page-mode="non-chat"] #ghb-pet-stage {
   transition: background-color 0.22s ease;
 }
 
-html.ghb-bg-active #ghb-bg-layer {
+html[data-ghb-page-mode="chat"].ghb-bg-active #ghb-bg-layer {
   display: block;
 }
 
@@ -153,16 +154,16 @@ html.ghb-bg-active #ghb-bg-layer {
   transition: opacity 0.36s ease;
 }
 
-html.ghb-bg-has-blur #ghb-bg-layer .ghb-bg-image {
+html[data-ghb-page-mode="chat"].ghb-bg-has-blur #ghb-bg-layer .ghb-bg-image {
   filter: blur(var(--ghb-bg-blur));
   transform: scale(var(--ghb-bg-scale));
 }
 
-html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) #ghb-bg-layer .ghb-bg-image {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) #ghb-bg-layer .ghb-bg-image {
   display: block;
 }
 
-html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards).ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards).ghb-bg-image-ready #ghb-bg-layer .ghb-bg-image {
   opacity: 1;
 }
 
@@ -208,7 +209,7 @@ html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards).ghb-bg-image-r
   transition: background-color 0.18s ease;
 }
 
-html.ghb-eyecare-active #ghb-eyecare-layer {
+html[data-ghb-page-mode="chat"].ghb-eyecare-active #ghb-eyecare-layer {
   display: block;
 }
 
@@ -216,34 +217,37 @@ html.ghb-eyecare-active #ghb-eyecare-layer {
    3. Gemini 主画布透明融合（严禁修改滚动容器 overflow/touch-action，严禁施加 backdrop-filter）
    ========================================================================== */
 
-html.ghb-bg-active {
+html[data-ghb-page-mode="chat"].ghb-bg-active {
   position: relative;
   z-index: 0;
-  background: transparent !important;
+  background-color: var(--ghb-bg-color, transparent) !important;
+  background-image: var(--ghb-bg-gradient, none) !important;
+  background-repeat: no-repeat !important;
+  background-size: cover !important;
 }
 
-html.ghb-bg-active[data-ghb-page-theme="dark"] {
+html[data-ghb-page-mode="chat"].ghb-bg-active[data-ghb-page-theme="dark"] {
   --ghb-surface-rgb: 22, 25, 32;
 }
 
-html.ghb-bg-active[data-ghb-page-theme="light"] {
+html[data-ghb-page-mode="chat"].ghb-bg-active[data-ghb-page-theme="light"] {
   --ghb-surface-rgb: 255, 255, 255;
 }
 
 /* 主画布与超大滚动祖先统一透明，并显式禁止 backdrop-filter 以消除大面积 GPU 合成开销 */
-html.ghb-bg-active body,
-html.ghb-bg-active chat-app,
-html.ghb-bg-active bard-sidenav-container,
-html.ghb-bg-active mat-sidenav-container,
-html.ghb-bg-active mat-sidenav-content,
-html.ghb-bg-active .mat-drawer-container,
-html.ghb-bg-active .mat-drawer-content,
-html.ghb-bg-active chat-window,
-html.ghb-bg-active chat-window-content,
-html.ghb-bg-active main,
-html.ghb-bg-active .chat-container,
-html.ghb-bg-active .chat-history-scroll-container,
-html.ghb-bg-active infinite-scroller {
+html[data-ghb-page-mode="chat"].ghb-bg-active body,
+html[data-ghb-page-mode="chat"].ghb-bg-active chat-app,
+html[data-ghb-page-mode="chat"].ghb-bg-active bard-sidenav-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active mat-sidenav-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active mat-sidenav-content,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mat-drawer-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mat-drawer-content,
+html[data-ghb-page-mode="chat"].ghb-bg-active chat-window,
+html[data-ghb-page-mode="chat"].ghb-bg-active chat-window-content,
+html[data-ghb-page-mode="chat"].ghb-bg-active main,
+html[data-ghb-page-mode="chat"].ghb-bg-active .chat-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .chat-history-scroll-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active infinite-scroller {
   background-color: transparent !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -254,25 +258,25 @@ html.ghb-bg-active infinite-scroller {
    4. 顶部栏与右上角操作区：宽屏悬浮圆角毛玻璃胶囊 vs 窄屏高对比底条（零 :not(ancestor *)）
    ========================================================================== */
 
-html.ghb-bg-active bard-header,
-html.ghb-bg-active top-bar-actions,
-html.ghb-bg-active .top-bar-container,
-html.ghb-bg-active .mobile-header,
-html.ghb-bg-active .desktop-ogb-buffer,
-html.ghb-bg-active .boqOnegoogleliteOgbOneGoogleBar,
-html.ghb-bg-active mobile-controls {
+html[data-ghb-page-mode="chat"].ghb-bg-active bard-header,
+html[data-ghb-page-mode="chat"].ghb-bg-active top-bar-actions,
+html[data-ghb-page-mode="chat"].ghb-bg-active .top-bar-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mobile-header,
+html[data-ghb-page-mode="chat"].ghb-bg-active .desktop-ogb-buffer,
+html[data-ghb-page-mode="chat"].ghb-bg-active .boqOnegoogleliteOgbOneGoogleBar,
+html[data-ghb-page-mode="chat"].ghb-bg-active mobile-controls {
   border-bottom: none !important;
   box-shadow: none !important;
   background-image: none !important;
 }
 
-html.ghb-bg-mode-solid bard-header,
-html.ghb-bg-mode-solid top-bar-actions,
-html.ghb-bg-mode-solid .top-bar-container,
-html.ghb-bg-mode-solid .mobile-header,
-html.ghb-bg-mode-solid .desktop-ogb-buffer,
-html.ghb-bg-mode-solid .boqOnegoogleliteOgbOneGoogleBar,
-html.ghb-bg-mode-solid mobile-controls {
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid bard-header,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid top-bar-actions,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid .top-bar-container,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid .mobile-header,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid .desktop-ogb-buffer,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid .boqOnegoogleliteOgbOneGoogleBar,
+html[data-ghb-page-mode="chat"].ghb-bg-mode-solid mobile-controls {
   background-color: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -280,10 +284,10 @@ html.ghb-bg-mode-solid mobile-controls {
 
 /* 宽屏模式（>= 960px）：全宽父顶栏透明，仅将右上角 Share + ⋮ 容器美化为悬浮圆角轻量毛玻璃胶囊 */
 @media (min-width: 960px) {
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) bard-header,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .top-bar-container,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .desktop-ogb-buffer,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .boqOnegoogleliteOgbOneGoogleBar {
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) bard-header,
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .top-bar-container,
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .desktop-ogb-buffer,
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -291,7 +295,7 @@ html.ghb-bg-mode-solid mobile-controls {
     box-shadow: none !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions {
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions {
     border-radius: 18px !important;
     margin: 10px 14px 0 0 !important;
     padding: 4px 8px !important;
@@ -303,20 +307,20 @@ html.ghb-bg-mode-solid mobile-controls {
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="light"] top-bar-actions {
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="light"] top-bar-actions {
     background-color: rgba(255, 255, 255, 0.56) !important;
     border: 1px solid rgba(255, 255, 255, 0.62) !important;
     box-shadow: 0 4px 14px rgba(15, 23, 32, 0.08) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="dark"] top-bar-actions {
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-page-theme="dark"] top-bar-actions {
     background-color: rgba(30, 32, 40, 0.58) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions header,
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions header,
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards) top-bar-actions .boqOnegoogleliteOgbOneGoogleBar {
     background-color: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -327,7 +331,7 @@ html.ghb-bg-mode-solid mobile-controls {
 
 /* 窄屏 / 移动端布局（< 960px）：收敛在明确顶栏宿主内，移除昂贵的 :not(ancestor *) */
 @media (max-width: 959px) {
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
@@ -352,7 +356,7 @@ html.ghb-bg-mode-solid mobile-controls {
     transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     top-bar-actions,
     .boqOnegoogleliteOgbOneGoogleBar,
     bard-header header,
@@ -368,7 +372,7 @@ html.ghb-bg-mode-solid mobile-controls {
     box-shadow: none !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
@@ -378,7 +382,7 @@ html.ghb-bg-mode-solid mobile-controls {
     color: var(--ghb-mobile-header-text) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
@@ -388,7 +392,7 @@ html.ghb-bg-mode-solid mobile-controls {
     color: var(--ghb-mobile-header-icon) !important;
   }
 
-  html:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
+  html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-mobile-header-tone] :is(
     bard-header,
     .top-bar-container,
     .mobile-header,
@@ -403,7 +407,7 @@ html.ghb-bg-mode-solid mobile-controls {
    5. 左侧侧边栏外观（收敛至精确左侧导航宿主，移除宽泛 .mat-drawer 与高开销 :not(ancestor *)）
    ========================================================================== */
 
-html.ghb-sidebar-active :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2
@@ -433,13 +437,13 @@ html.ghb-sidebar-active :is(
 }
 
 /* 侧边栏内部结构容器统一透明透出宿主纯色 */
-html.ghb-sidebar-active :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active :is(
   bard-sidenav .mat-drawer-inner-container,
   bard-sidenav-container > mat-sidenav .mat-drawer-inner-container,
   side-navigation-content,
   bard-sidenav .bottom-container
 ),
-html.ghb-sidebar-active :is(bard-sidenav, side-navigation-v2, side-navigation-content) :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active :is(bard-sidenav, side-navigation-v2, side-navigation-content) :is(
   .sidenav-with-history-container,
   .side-nav-container,
   .side-nav-menu-container,
@@ -467,7 +471,7 @@ html.ghb-sidebar-active :is(bard-sidenav, side-navigation-v2, side-navigation-co
 }
 
 /* 侧边栏交互项柔和悬停/选中高亮（零 :not(ancestor *)） */
-html.ghb-sidebar-active :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
@@ -483,7 +487,7 @@ html.ghb-sidebar-active :is(
 }
 
 /* 侧边栏文字与图标高对比自适应（精准作用域，不再误伤页面内其他抽屉或弹窗） */
-html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
@@ -492,7 +496,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   color: var(--ghb-sidebar-text) !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
@@ -501,7 +505,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   color: var(--ghb-sidebar-icon) !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
@@ -510,7 +514,7 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   fill: currentColor !important;
 }
 
-html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
+html[data-ghb-page-mode="chat"].ghb-sidebar-active[data-ghb-sidebar-tone] :is(
   bard-sidenav,
   bard-sidenav-container > mat-sidenav,
   side-navigation-v2,
@@ -523,28 +527,28 @@ html.ghb-sidebar-active[data-ghb-sidebar-tone] :is(
    6. 清除聊天区域底部残留的原生白色渐变雾层
    ========================================================================== */
 
-html.ghb-bg-active .bottom-container:not(.ghb-input-card),
-html.ghb-bg-active .bottom-container:not(.ghb-input-card)::before,
-html.ghb-bg-active .bottom-container:not(.ghb-input-card)::after,
-html.ghb-bg-active input-container:not(.ghb-input-card),
-html.ghb-bg-active input-container:not(.ghb-input-card)::before,
-html.ghb-bg-active input-container:not(.ghb-input-card)::after,
-html.ghb-bg-active .input-area-container:not(.ghb-input-card),
-html.ghb-bg-active .input-area-container:not(.ghb-input-card)::before,
-html.ghb-bg-active .input-area-container:not(.ghb-input-card)::after,
-html.ghb-bg-active .input-gradient,
-html.ghb-bg-active .input-gradient::before,
-html.ghb-bg-active .input-gradient::after,
-html.ghb-bg-active .gradient-container,
-html.ghb-bg-active .gradient-overlay,
-html.ghb-bg-active .bottom-gradient,
-html.ghb-bg-active bard-input-area:not(.ghb-input-card),
-html.ghb-bg-active bard-input-area:not(.ghb-input-card)::before,
-html.ghb-bg-active bard-input-area:not(.ghb-input-card)::after,
-html.ghb-bg-active chat-window::after,
-html.ghb-bg-active chat-window-content::after,
-html.ghb-bg-active .chat-history-scroll-container::after,
-html.ghb-bg-active infinite-scroller::after {
+html[data-ghb-page-mode="chat"].ghb-bg-active .bottom-container:not(.ghb-input-card),
+html[data-ghb-page-mode="chat"].ghb-bg-active .bottom-container:not(.ghb-input-card)::before,
+html[data-ghb-page-mode="chat"].ghb-bg-active .bottom-container:not(.ghb-input-card)::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active input-container:not(.ghb-input-card),
+html[data-ghb-page-mode="chat"].ghb-bg-active input-container:not(.ghb-input-card)::before,
+html[data-ghb-page-mode="chat"].ghb-bg-active input-container:not(.ghb-input-card)::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-area-container:not(.ghb-input-card),
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-area-container:not(.ghb-input-card)::before,
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-area-container:not(.ghb-input-card)::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-gradient,
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-gradient::before,
+html[data-ghb-page-mode="chat"].ghb-bg-active .input-gradient::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active .gradient-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .gradient-overlay,
+html[data-ghb-page-mode="chat"].ghb-bg-active .bottom-gradient,
+html[data-ghb-page-mode="chat"].ghb-bg-active bard-input-area:not(.ghb-input-card),
+html[data-ghb-page-mode="chat"].ghb-bg-active bard-input-area:not(.ghb-input-card)::before,
+html[data-ghb-page-mode="chat"].ghb-bg-active bard-input-area:not(.ghb-input-card)::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active chat-window::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active chat-window-content::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active .chat-history-scroll-container::after,
+html[data-ghb-page-mode="chat"].ghb-bg-active infinite-scroller::after {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -552,14 +556,19 @@ html.ghb-bg-active infinite-scroller::after {
 }
 
 /* ==========================================================================
-   7. 输入框美学边框与质感（typing 状态属性局部挂载于 .ghb-input-card，长对话零样式失效）
+   7. 输入框美学边框与质感（双轨 0ms 直出：JS 定位态 .ghb-input-card + 未定位期纯 CSS 聊天域精准匹配）
+   作用域严格收敛于 html[data-ghb-page-mode="chat"].ghb-input-active，且纯 CSS 轨道限定在
+   chat-window / mat-sidenav-content 内的聊天输入组件中，物理隔离侧边栏与 .cdk-overlay-container 弹窗，
+   并在关闭总开关、切入 non-chat 及窄屏布局下均能 100% 干净还原。
    ========================================================================== */
 
-html.ghb-input-active .ghb-input-card.ghb-input-rel {
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card.ghb-input-rel,
+html[data-ghb-page-mode="chat"].ghb-input-active:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   position: relative !important;
 }
 
-html.ghb-input-active .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   background-color: var(--ghb-input-bg) !important;
   background-image: none !important;
   backdrop-filter: var(--ghb-input-blur) !important;
@@ -573,15 +582,16 @@ html.ghb-input-active .ghb-input-card {
     box-shadow 0.25s ease;
 }
 
-html.ghb-input-active .ghb-input-card > .text-input-field,
-html.ghb-input-active .ghb-input-card > .input-area-container,
-html.ghb-input-active .ghb-input-card > fieldset {
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card > .text-input-field,
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card > .input-area-container,
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card > fieldset {
   background-color: transparent !important;
   border-color: transparent !important;
   border-radius: inherit !important;
 }
 
-html.ghb-input-active .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   content: "" !important;
   position: absolute !important;
   inset: -1.5px !important;
@@ -602,13 +612,15 @@ html.ghb-input-active .ghb-input-card::before {
 }
 
 /* ---- 风格 1：starlight（星光流光渐变边框） ---- */
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), var(--ghb-input-glow-alpha)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.72)) !important;
 }
 
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   background: conic-gradient(
     from var(--ghb-border-angle),
     var(--ghb-border-c1) 0deg,
@@ -621,25 +633,29 @@ html.ghb-input-active.ghb-input-style-starlight .ghb-input-card::before {
   animation: ghb-starlight-spin 8.4s linear infinite !important;
 }
 
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]),
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within {
   box-shadow:
     0 8px calc(var(--ghb-input-glow-spread) * 1.25) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.28)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
 }
 
-html.ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within::before {
   opacity: 1;
   animation-duration: 4.5s !important;
 }
 
 /* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光） ---- */
-html.ghb-input-active.ghb-input-style-morandi .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
     0 5px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.88)),
     0 0 calc(var(--ghb-input-glow-spread) * 0.95) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.62)) !important;
 }
 
-html.ghb-input-active.ghb-input-style-morandi .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   padding: 1.8px !important;
   background: linear-gradient(
     135deg,
@@ -651,14 +667,16 @@ html.ghb-input-active.ghb-input-style-morandi .ghb-input-card::before {
   animation: ghb-morandi-breathe 5.2s ease-in-out infinite !important;
 }
 
-html.ghb-input-active.ghb-input-style-morandi .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]),
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within {
   box-shadow:
     0 7px calc(var(--ghb-input-glow-spread) * 1.18) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.14)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.78)) !important;
 }
 
 /* ---- 风格 3：frost（冬日冰霜结冰） ---- */
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 0.92)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.15) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.68)),
@@ -666,7 +684,8 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card {
     inset 0 2px 10px rgba(var(--ghb-border-c1-rgb), 0.14) !important;
 }
 
-html.ghb-input-active.ghb-input-style-frost[data-ghb-page-theme="dark"] .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost[data-ghb-page-theme="dark"] .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost[data-ghb-page-theme="dark"]:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.05)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.2) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.75)),
@@ -674,7 +693,8 @@ html.ghb-input-active.ghb-input-style-frost[data-ghb-page-theme="dark"] .ghb-inp
     inset 0 2px 12px rgba(var(--ghb-border-c1-rgb), 0.18) !important;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   padding: 1.9px !important;
   background: linear-gradient(
     155deg,
@@ -687,7 +707,8 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card::before {
   opacity: 0.95;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card::after {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card::after,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::after {
   content: "" !important;
   position: absolute !important;
   top: -6px !important;
@@ -706,7 +727,8 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card::after {
   transition: opacity 0.24s ease;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]) {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]),
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within {
   box-shadow:
     0 8px calc(var(--ghb-input-glow-spread) * 1.24) rgba(var(--ghb-border-c1-rgb), calc(var(--ghb-input-glow-alpha) * 1.22)),
     0 0 calc(var(--ghb-input-glow-spread) * 1.38) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.9)),
@@ -714,19 +736,23 @@ html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [d
     inset 0 2px 14px rgba(var(--ghb-border-c1-rgb), 0.2) !important;
 }
 
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
-html.ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::after {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::after,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-frost:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within::after {
   opacity: 1;
 }
 
 /* ---- 风格 4：glass（极简毛玻璃细边） ---- */
-html.ghb-input-active.ghb-input-style-glass .ghb-input-card {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass .ghb-input-card,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
     0 6px var(--ghb-input-glow-spread) rgba(15, 23, 34, calc(var(--ghb-input-glow-alpha) * 0.42)),
     inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
 }
 
-html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="light"] .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="light"] .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="light"]:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   padding: 1.25px !important;
   background: linear-gradient(
     145deg,
@@ -737,7 +763,8 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="light"] .ghb-in
   opacity: 0.95;
 }
 
-html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-input-card::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-input-card::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"]:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
   padding: 1.25px !important;
   background: linear-gradient(
     145deg,
@@ -748,12 +775,14 @@ html.ghb-input-active.ghb-input-style-glass[data-ghb-page-theme="dark"] .ghb-inp
   opacity: 0.95;
 }
 
-html.ghb-input-active.ghb-input-style-glass .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before {
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within::before {
   opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.ghb-input-active .ghb-input-card::before {
+  html[data-ghb-page-mode="chat"].ghb-input-active .ghb-input-card::before,
+  html[data-ghb-page-mode="chat"].ghb-input-active:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
     animation: none !important;
   }
 }
@@ -873,7 +902,7 @@ html.ghb-input-active.ghb-input-style-glass .ghb-input-card:is(:focus-within, [d
    ========================================================================== */
 
 /* 9.1 Gemini 回复悬浮护眼卡片 */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response {
   display: block !important;
   position: relative !important;
   box-sizing: border-box !important;
@@ -904,13 +933,13 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response {
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > *,
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > * > * {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > *,
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > * > * {
   min-width: 0 !important;
   max-width: 100% !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   response-container,
   .response-container,
   .response-container-content,
@@ -933,7 +962,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   margin-right: 0 !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   code-block,
   .code-block,
   .formatted-code-block-internal-container,
@@ -945,11 +974,11 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   box-sizing: border-box !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block, .code-block) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block, .code-block) {
   overflow: clip !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) {
@@ -960,12 +989,12 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(.code-container, pre) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(.code-container, pre) {
   overflow-x: auto !important;
 }
 
 /* 9.2 用户提问悬浮护眼气泡卡片（轻量直连选择器，彻底消除多层 :not(:has(...))） */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query {
   display: block;
   box-sizing: border-box;
   width: min(calc(100% - 32px), var(--ghb-card-max-width, 760px)) !important;
@@ -975,7 +1004,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query {
   margin-inline: auto !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query .user-query-bubble-with-background {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query .user-query-bubble-with-background {
   position: relative !important;
   box-sizing: border-box !important;
   border-radius: 20px !important;
@@ -998,13 +1027,13 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query .user-query-bubble-with
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query :is(.query-text, .query-text-line) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query :is(.query-text, .query-text-line) {
   background-color: transparent !important;
   color: var(--ghb-card-text) !important;
 }
 
 /* 9.3 浮卡内排版高对比可读性（纯块级/行内正代匹配，零 :not(code-block *)，后方由 Section 10 代码块规则覆盖保护） */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   p,
   li,
   ol,
@@ -1018,16 +1047,16 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   color: var(--ghb-card-text) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(h1, h2, h3, h4, h5, h6) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(h1, h2, h3, h4, h5, h6) {
   color: var(--ghb-card-heading) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(p, li, td, th, blockquote) a {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(p, li, td, th, blockquote) a {
   color: var(--ghb-card-link) !important;
 }
 
 /* 行内代码底色与圆角（仅匹配段落/列表/表格/标题内的行内 code，紧接着后置还原 pre code） */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   p,
   li,
   td,
@@ -1046,13 +1075,13 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   padding: 1px 5px;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block code, .code-block code, pre code) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(code-block code, .code-block code, pre code) {
   background-color: transparent !important;
   border-radius: 0;
   padding: 0;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response blockquote {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response blockquote {
   background-color: var(--ghb-card-quote-bg) !important;
   border-left: 3px solid var(--ghb-card-quote-border) !important;
   border-radius: 0 10px 10px 0;
@@ -1060,7 +1089,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response blockquote {
   margin: 10px 0;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   table-block,
   .table-container,
   .horizontal-scroll-wrapper
@@ -1070,15 +1099,15 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   border-radius: 10px;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(table, th, td) {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(table, th, td) {
   border-color: var(--ghb-card-table-border) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response th {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response th {
   background-color: var(--ghb-card-table-head-bg) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   message-actions,
   .response-footer,
   .actions-container-v2
@@ -1093,7 +1122,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   justify-content: flex-start;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   message-actions button,
   message-actions mat-icon,
   model-thoughts button,
@@ -1102,7 +1131,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
   color: var(--ghb-card-text-muted) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] model-response :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] model-response :is(
   code-block .code-block,
   .code-block
 ) {
@@ -1116,7 +1145,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] model-r
    ========================================================================== */
 
 /* ---- 设计 1：starlight_corner（星光角饰，默认）---- */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="light"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="light"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1127,7 +1156,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_co
     inset 0 0 0 0.5px rgba(154, 162, 240, 0.14) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1138,7 +1167,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_co
     inset 0 0 0 0.5px rgba(164, 174, 255, 0.12) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::before {
@@ -1157,7 +1186,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_co
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 L9.2 6.8 L14.5 8 L9.2 9.2 L8 14.5 L6.8 9.2 L1.5 8 L6.8 6.8 Z' fill='%23B48FE8' fill-opacity='0.42'/%3E%3C/svg%3E") !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_corner"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::before {
@@ -1167,7 +1196,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="starlight_co
 }
 
 /* ---- 设计 2：frost_edge（冰晶微边）---- */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="light"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="light"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1178,7 +1207,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"]
     inset 0 2px 12px rgba(135, 212, 255, 0.16) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1189,7 +1218,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"]
     inset 0 2px 12px rgba(125, 206, 250, 0.12) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::before {
@@ -1213,14 +1242,14 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"]
   ) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::before {
   opacity: 0.56;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::after {
@@ -1239,7 +1268,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"]
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 1L9 7L7 13L5 7Z' fill='%238ED2F6' fill-opacity='0.38'/%3E%3C/svg%3E") !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 )::after {
@@ -1249,25 +1278,25 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="frost_edge"]
 }
 
 /* ---- 设计 3：bookmark（手账书签）---- */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="light"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="light"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(30, 41, 59, 0.085) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
   border: 1px solid rgba(255, 255, 255, 0.11) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response {
   padding-left: 25px !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response::before {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] model-response::before {
   content: "" !important;
   position: absolute !important;
   left: 6px !important;
@@ -1282,11 +1311,11 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] m
   opacity: 0.92;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background {
   padding-right: 22px !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background::before {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] user-query .user-query-bubble-with-background::before {
   content: "" !important;
   position: absolute !important;
   right: 6px !important;
@@ -1302,7 +1331,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="bookmark"] u
 }
 
 /* ---- 设计 4：glass_pure（极简玻璃）---- */
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="light"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="light"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1313,7 +1342,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.42) !important;
 }
 
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="dark"] :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"][data-ghb-card-tone="dark"] :is(
   model-response,
   user-query .user-query-bubble-with-background
 ) {
@@ -1327,7 +1356,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
    10. 代码块护眼柔化与高对比语法高亮后置覆盖保护（置于浮卡排版规则之后，100% 保护代码块高亮与 sticky 吸顶）
    ========================================================================== */
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1345,7 +1374,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
 }
 
 /* 代码块外层容器：柔和深炭灰 #1E222A + 克制细边框（仅用 overflow: clip 保护内部顶栏 sticky 吸顶） */
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block,
   .code-block
 ) {
@@ -1358,7 +1387,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
 }
 
 /* 代码块顶部语言标签栏与操作按钮：显式加固吸顶跟随与不透明深色底 */
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) {
@@ -1373,7 +1402,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #CBD5E1 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) :is(span, a, button, [role="button"], mat-icon, .mat-icon, svg) {
@@ -1382,21 +1411,21 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   --mat-icon-color: #CBD5E1 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) :is(mat-icon svg, svg:not([fill="none"]) path:not([fill="none"])) {
   fill: currentColor !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) svg[fill="none"] :is(path, circle, rect, line, polyline, polygon) {
   stroke: currentColor !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) :is(button, a, [role="button"]):hover {
@@ -1404,7 +1433,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   background-color: rgba(255, 255, 255, 0.10) !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .code-block-decoration,
   .code-block .code-block-decoration
 ) :is(button, a, [role="button"]):hover :is(span, mat-icon, .mat-icon, svg) {
@@ -1414,7 +1443,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
 }
 
 /* 兜底兼容不带 .code-block 包装层的独立 Markdown <pre> 代码块 */
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   message-content pre,
   model-response pre
 ) {
@@ -1426,7 +1455,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
 }
 
 /* 代码块内部正文容器（覆盖上方独立 pre 边框，避免嵌套叠加） */
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block .formatted-code-block-internal-container,
   code-block .code-container,
   code-block pre,
@@ -1441,7 +1470,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #E6EDF3 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block pre code,
   .code-block pre code,
   code-block .hljs,
@@ -1456,7 +1485,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #E6EDF3 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block pre code,
   .code-block pre code,
   message-content pre code,
@@ -1466,7 +1495,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
 }
 
 /* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色 */
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1475,13 +1504,13 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #7DD3FC !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
   model-response pre
 ) :is(.hljs-keyword, .hljs-strong, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-meta, .hljs-doctag),
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block pre,
   .code-block pre,
   message-content pre,
@@ -1490,7 +1519,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #C4B5FD !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1499,7 +1528,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #86EFAC !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1508,13 +1537,13 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #FCD34D !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
   model-response pre
 ) .hljs-emphasis,
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block pre,
   .code-block pre,
   message-content pre,
@@ -1523,7 +1552,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #F9A8D4 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1532,7 +1561,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #94A3B8 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1541,7 +1570,7 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
   color: #CBD5E1 !important;
 }
 
-:is(html.ghb-soft-code, html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
+html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,
   message-content pre,
@@ -1554,19 +1583,19 @@ html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-border="glass_pure"]
    11. 原生弹窗/浮层可读性后置保护与 0×0 Shadow DOM 宿主
    ========================================================================== */
 
-html.ghb-bg-active .cdk-overlay-container,
-html.ghb-bg-active .cdk-overlay-pane,
-html.ghb-bg-active .mat-mdc-menu-panel,
-html.ghb-bg-active .mat-mdc-dialog-container,
-html.ghb-bg-active .mat-mdc-select-panel,
-html.ghb-bg-active mat-dialog-container,
-html.ghb-bg-active [role="dialog"],
-html.ghb-bg-active [role="menu"],
-html.ghb-bg-active [role="listbox"],
-html.ghb-bg-active [role="tooltip"],
-html.ghb-bg-active code-block,
-html.ghb-bg-active .code-block,
-html.ghb-bg-active pre {
+html[data-ghb-page-mode="chat"].ghb-bg-active .cdk-overlay-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .cdk-overlay-pane,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mat-mdc-menu-panel,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mat-mdc-dialog-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active .mat-mdc-select-panel,
+html[data-ghb-page-mode="chat"].ghb-bg-active mat-dialog-container,
+html[data-ghb-page-mode="chat"].ghb-bg-active [role="dialog"],
+html[data-ghb-page-mode="chat"].ghb-bg-active [role="menu"],
+html[data-ghb-page-mode="chat"].ghb-bg-active [role="listbox"],
+html[data-ghb-page-mode="chat"].ghb-bg-active [role="tooltip"],
+html[data-ghb-page-mode="chat"].ghb-bg-active code-block,
+html[data-ghb-page-mode="chat"].ghb-bg-active .code-block,
+html[data-ghb-page-mode="chat"].ghb-bg-active pre {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -1870,7 +1899,7 @@ html.ghb-bg-active pre {
 }
 
 html[data-ghb-page-theme="dark"] .ghb-nav-jump-flash,
-html:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] .ghb-nav-jump-flash {
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="dark"] .ghb-nav-jump-flash {
   animation: ghb-nav-jump-flash-dark 1.2s ease-out 1 !important;
 }
 
