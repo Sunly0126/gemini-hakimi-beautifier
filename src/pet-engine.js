@@ -147,9 +147,10 @@
       // 内置 WebM 素材可用性（null=未探测，true=可用，false=未安装；仅探测一次）
       this._builtinWebmAvailable = null;
       this._builtinProbePromise = null;
-      this._builtinAvailabilityListeners = [];
+      this._builtinAvailabilityListeners = new Set();
       this._preloadScheduled = false;
       this._preloadTimer = null;
+      this._preloadStepTimer = null;
       this._preloadIdleId = null;
 
       // 配置快照
@@ -232,12 +233,13 @@
     }
 
     /**
-     * 订阅内置素材探测结果（已有结果时立即回调一次）
+     * 订阅内置素材探测结果（已有结果时立即回调一次；返回退订函数）
      * @param {(available: boolean) => void} listener
+     * @returns {() => void}
      */
     onBuiltinWebmAvailability(listener) {
-      if (typeof listener !== 'function') return;
-      this._builtinAvailabilityListeners.push(listener);
+      if (typeof listener !== 'function') return () => {};
+      this._builtinAvailabilityListeners.add(listener);
       if (this._builtinWebmAvailable !== null) {
         try {
           listener(this._builtinWebmAvailable);
@@ -245,6 +247,9 @@
           // 忽略监听器异常
         }
       }
+      return () => {
+        this._builtinAvailabilityListeners.delete(listener);
+      };
     }
 
     /**
@@ -287,13 +292,13 @@
             this._updatePosition();
           }
         }
-        for (let i = 0; i < this._builtinAvailabilityListeners.length; i += 1) {
+        this._builtinAvailabilityListeners.forEach((listener) => {
           try {
-            this._builtinAvailabilityListeners[i](ok);
+            listener(ok);
           } catch (_err) {
             // 忽略监听器异常
           }
-        }
+        });
         return ok;
       });
       return this._builtinProbePromise;
@@ -304,6 +309,7 @@
       this._unmountStage();
       this._revokeAllBlobUrls();
       this._unbindLifecycle();
+      this._builtinAvailabilityListeners.clear();
       this._inputEl = null;
       this._inputRect = null;
     }
@@ -419,13 +425,20 @@
      */
     _syncActiveRenderer() {
       this._resolveActivePet();
+
+      // 切离 builtin_webm 时立即取消热预热并释放内存 Blob ObjectURL 缓存，避免后台常驻占用
+      if (this._activeSource !== 'builtin_webm') {
+        this._cancelPreloadSchedule();
+        this._revokeAllBlobUrls();
+      }
+
       if (!this._stageEl || !this._bounceLayerEl) return;
 
       this._stageEl.setAttribute('data-ghb-pet-source', this._activeSource);
 
       if (this._activeSource === 'pending_custom') {
         this._stageEl.classList.add('ghb-pet-mode-custom');
-        this._pauseWebmVideosOnly();
+        this._pauseWebmVideosOnly(true);
         if (this._spriteRenderer) {
           this._spriteRenderer.stop();
         }
@@ -434,7 +447,7 @@
 
       if (this._isCustomMode()) {
         this._stageEl.classList.add('ghb-pet-mode-custom');
-        this._pauseWebmVideosOnly();
+        this._pauseWebmVideosOnly(true);
         this._spriteRenderer.mount(this._bounceLayerEl);
         this._spriteRenderer.setPet(this._activeCustomPet, this._getPlaybackRate());
         if (this._hitboxEl) {
@@ -460,16 +473,26 @@
     }
 
     /**
-     * 仅暂停 WebM 视频槽位（切至自定义角色时释放解码占用，不销毁槽位便于秒切回默认 Gemini 娘）
+     * 仅暂停 WebM 视频槽位（切离 builtin_webm 时可一并清理已撤销的 blob: src 防止失效引用）
+     * @param {boolean} [releaseBlobSrc]
      */
-    _pauseWebmVideosOnly() {
+    _pauseWebmVideosOnly(releaseBlobSrc = false) {
       for (let i = 0; i < this._slots.length; i += 1) {
         const video = this._slots[i];
         if (video) {
           try {
             video.pause();
+            if (releaseBlobSrc) {
+              const curSrc = video.getAttribute('src') || '';
+              if (curSrc.startsWith('blob:')) {
+                this._cleanupSlotListeners(i);
+                video.removeAttribute('src');
+                delete video.dataset.action;
+                video.load();
+              }
+            }
           } catch (_err) {
-            // 忽略暂停异常
+            // 忽略暂停或释放异常
           }
         }
       }
@@ -510,11 +533,9 @@
         this._cancelPreloadSchedule();
         this._unmountStage();
         this._unbindLifecycle();
-        if (!this._masterEnabled) {
-          this._revokeAllBlobUrls();
-          this._inputEl = null;
-          this._inputRect = null;
-        }
+        this._revokeAllBlobUrls();
+        this._inputEl = null;
+        this._inputRect = null;
         return;
       }
 
@@ -812,6 +833,8 @@
     _cancelPreloadSchedule() {
       clearTimeout(this._preloadTimer);
       this._preloadTimer = null;
+      clearTimeout(this._preloadStepTimer);
+      this._preloadStepTimer = null;
       if (this._preloadIdleId !== null && typeof global.cancelIdleCallback === 'function') {
         global.cancelIdleCallback(this._preloadIdleId);
         this._preloadIdleId = null;
@@ -826,6 +849,7 @@
     _warmHotActionsSequentially(index) {
       if (
         !this._isFeatureEnabled() ||
+        this._activeSource !== 'builtin_webm' ||
         this._builtinWebmAvailable === false ||
         index >= HOT_PRELOAD_ACTIONS.length
       ) {
@@ -833,8 +857,12 @@
       }
       const actionId = HOT_PRELOAD_ACTIONS[index];
       const next = () => {
-        if (!this._isFeatureEnabled()) return;
-        setTimeout(() => this._warmHotActionsSequentially(index + 1), 120);
+        if (!this._isFeatureEnabled() || this._activeSource !== 'builtin_webm') return;
+        clearTimeout(this._preloadStepTimer);
+        this._preloadStepTimer = setTimeout(() => {
+          this._preloadStepTimer = null;
+          this._warmHotActionsSequentially(index + 1);
+        }, 120);
       };
 
       this._cacheActionBlob(actionId).then(next, next);
@@ -852,7 +880,7 @@
       if (!anim || typeof fetch !== 'function' || typeof URL === 'undefined') {
         return;
       }
-      if (this._builtinWebmAvailable === false) return;
+      if (this._builtinWebmAvailable === false || this._activeSource !== 'builtin_webm') return;
 
       this._blobFetching.add(actionId);
       try {
@@ -863,7 +891,7 @@
         const res = await fetch(resolveAssetUrl(`assets/pet/webm/${anim.file}`));
         if (!res.ok) return;
         const blob = await res.blob();
-        if (!this._isFeatureEnabled()) return;
+        if (!this._isFeatureEnabled() || this._activeSource !== 'builtin_webm') return;
         const objectUrl = URL.createObjectURL(blob);
         this._blobCache.set(actionId, objectUrl);
       } catch (_err) {
@@ -874,20 +902,18 @@
     }
 
     /**
-     * 释放全部内存 Blob ObjectURL（页面卸载或引擎销毁时调用）
+     * 释放全部内存 Blob ObjectURL 并清空缓存字典（关闭桌宠、切离 builtin_webm、页面卸载或销毁时调用）
      */
     _revokeAllBlobUrls() {
-      if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') {
-        this._blobCache.clear();
-        return;
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        this._blobCache.forEach((objectUrl) => {
+          try {
+            URL.revokeObjectURL(objectUrl);
+          } catch (_err) {
+            // 忽略释放异常
+          }
+        });
       }
-      this._blobCache.forEach((objectUrl) => {
-        try {
-          URL.revokeObjectURL(objectUrl);
-        } catch (_err) {
-          // 忽略释放异常
-        }
-      });
       this._blobCache.clear();
       this._blobFetching.clear();
       this._preloadScheduled = false;
@@ -917,11 +943,9 @@
         this._cancelPreloadSchedule();
         this._unmountStage();
         this._unbindLifecycle();
-        if (!this._masterEnabled) {
-          this._revokeAllBlobUrls();
-          this._inputEl = null;
-          this._inputRect = null;
-        }
+        this._revokeAllBlobUrls();
+        this._inputEl = null;
+        this._inputRect = null;
         return;
       }
 
@@ -1694,7 +1718,12 @@
       if (currentStandbySrc !== srcUrl) {
         // 切换新 src 本身即按 HTMLMediaElement 规范自动发起加载，避免多余二次 .load()
         standbyVideo.src = srcUrl;
-      } else if (standbyVideo.error || standbyVideo.networkState === 0 || standbyVideo.readyState < 2) {
+      } else if (
+        standbyVideo.error ||
+        standbyVideo.networkState === 0 ||
+        (standbyVideo.readyState < 2 && standbyVideo.networkState !== 2)
+      ) {
+        // 同源但发生错误、未初始化或处于 readyState < 2 且非加载中（networkState !== 2）时触发重拉兜底
         standbyVideo.load();
       }
       // 内存 Blob 偶发同步就绪时立即触发切换

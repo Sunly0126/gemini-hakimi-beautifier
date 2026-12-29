@@ -66,6 +66,21 @@
   }
 
   /**
+   * 释放所有离屏 Canvas 缓存（供 EffectsEngine._unmountStage 卸载时回收显存）
+   */
+  function clearCache() {
+    const keys = Object.keys(spriteCache);
+    for (let i = 0; i < keys.length; i += 1) {
+      const canvas = spriteCache[keys[i]];
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      delete spriteCache[keys[i]];
+    }
+  }
+
+  /**
    * 注册主题渲染器
    * @param {object} themeDef
    */
@@ -2644,6 +2659,7 @@
 
   GHB.InputFxThemes = {
     registerTheme,
+    clearCache,
     getTheme(id) {
       return id && registry[id] ? registry[id] : null;
     },

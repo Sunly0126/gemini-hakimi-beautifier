@@ -901,6 +901,7 @@
     _updatePageMode(nextMode) {
       if (nextMode === this._pageMode) return;
       this._pageMode = nextMode;
+      cachedChatScroller = null;
 
       if (nextMode === 'non-chat') {
         this._clearSettleTimers();
@@ -929,6 +930,7 @@
      * @param {string} reason
      */
     _resetAnchorImmediately(reason) {
+      cachedChatScroller = null;
       const hadAnchor = Boolean(this._inputBoxEl || this._lastRect);
       this._inputBoxEl = null;
       this._editorEl = null;

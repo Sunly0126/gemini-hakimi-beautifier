@@ -26,7 +26,7 @@
   const SCROLL_PROTECT_MS = 420;
   const SCROLL_THROTTLE_MS = 160;
   const JUMP_LOCK_MS = 500;
-  const JUMP_ALIGN_TOLERANCE_PX = 16;
+  const JUMP_ALIGN_TOLERANCE_PX = 24;
   const JUMP_CALIBRATE_MAX_RETRIES = 5;
   const JUMP_CALIBRATE_MAX_MS = 450;
   const JUMP_STABLE_FRAMES_REQUIRED = 2;
@@ -269,7 +269,7 @@
 
       .ghb-nav-dot.ghb-nav-active {
         width: 14px;
-        height: 3.5px;
+        height: 3px;
         background: var(--ghb-nav-dot-active);
         box-shadow: 0 0 8px var(--ghb-nav-dot-glow);
       }
@@ -400,6 +400,7 @@
 
       /* 提问列表滚动容器 */
       .ghb-nav-list {
+        position: relative;
         flex: 1;
         min-height: 0;
         overflow-y: auto;
@@ -423,15 +424,22 @@
         border-radius: 999px;
       }
 
-      /* 单条提问行容器（避免 button 嵌套 button，兼容原地编辑输入框） */
+      /* 单条提问行容器（避免 button 嵌套 button，兼容原地编辑输入框；激活态与非激活态高度和边框完全一致） */
       .ghb-nav-row {
         position: relative;
         width: 100%;
+        min-height: 30px;
+        border: 0;
         border-radius: 9px;
         display: flex;
         align-items: center;
         gap: 2px;
+        flex-shrink: 0;
         transition: background-color 0.14s ease;
+      }
+
+      .ghb-nav-row:not(.ghb-nav-editing) {
+        height: 30px;
       }
 
       .ghb-nav-row::before {
@@ -465,14 +473,15 @@
         gap: 6px;
       }
 
-      /* 条目主点击区 */
+      /* 条目主点击区（固定高度 30px、零边框变化，避免粗细切换引起排版位移） */
       .ghb-nav-item {
         flex: 1;
         min-width: 0;
-        border: none;
+        height: 30px;
+        border: 0;
         background: transparent;
         color: var(--ghb-nav-text);
-        padding: 6px 26px 6px 9px;
+        padding: 0 26px 0 9px;
         display: flex;
         align-items: center;
         gap: 6px;
@@ -480,7 +489,7 @@
         cursor: pointer;
         font-family: inherit;
         font-size: 12px;
-        line-height: 1.35;
+        line-height: 18px;
         outline: none;
       }
 
@@ -525,6 +534,7 @@
       .ghb-nav-text {
         flex: 1;
         min-width: 0;
+        line-height: 18px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -869,7 +879,7 @@
   }
 
   /**
-   * 强力兜底文本提取：克隆节点移除交互与附件节点后按行清洗（防止特殊 DOM 结构漏抓）
+   * 强力兜底文本提取：克隆节点移除交互与附件节点后按行清洗（零回流，严禁读取 innerText）
    * @param {Element} rootEl
    * @returns {string}
    */
@@ -890,13 +900,12 @@
         if (joined) return joined;
       }
     } catch (_err) {
-      // 忽略克隆异常，走 innerText 兜底
+      // 忽略克隆异常，走 textContent 兜底
     }
 
-    // 方案 B：直接读取 innerText 按行过滤噪音词
+    // 方案 B：直接读取 textContent 按行过滤噪音词（零布局回流）
     try {
-      const rawInner = rootEl instanceof HTMLElement ? rootEl.innerText : rootEl.textContent;
-      const lines = String(rawInner || '')
+      const lines = String(rootEl.textContent || '')
         .split(/\r?\n+/)
         .map(cleanTextChunk)
         .filter(Boolean);
@@ -943,9 +952,9 @@
         continue;
       }
       if (el.tagName === 'IMG') {
-        const w = el.naturalWidth || Number(el.getAttribute('width')) || el.clientWidth || 0;
-        const h = el.naturalHeight || Number(el.getAttribute('height')) || el.clientHeight || 0;
-        // 极小图标（<= 28px）不视为上传图片（仅读天然属性/clientWidth，避免 getBoundingClientRect 强制回流）
+        const w = el.naturalWidth || Number(el.getAttribute('width')) || 0;
+        const h = el.naturalHeight || Number(el.getAttribute('height')) || 0;
+        // 极小图标（<= 28px）不视为上传图片（仅读天然尺寸/HTML 属性，避免 clientWidth/clientHeight 触发强制回流）
         if (w > 0 && h > 0 && w <= 28 && h <= 28) {
           continue;
         }
@@ -1060,6 +1069,12 @@
       this._items = [];
       /** @type {WeakMap<HTMLElement, { sig: string, summary: string }>} */
       this._summaryCache = new WeakMap();
+      /** @type {WeakSet<HTMLElement>} 记录发生过 DOM 变更（如用户原地编辑）需重读摘要的提问节点 */
+      this._dirtyQueryNodes = new WeakSet();
+      /** @type {Set<Element>} IntersectionObserver 实时维护的当前可见轮次容器集 */
+      this._visibleTurnTargets = new Set();
+      /** @type {Map<Element, number>} 被观察节点到轮次索引的 O(1) 映射 */
+      this._targetToIndex = new Map();
       this._activeIndex = -1;
       this._railMap = [];
       this._expanded = false;
@@ -1258,11 +1273,15 @@
       if (idChanged && prevId) {
         this._cancelJumpCalibration(true);
         this._items = [];
+        this._railMap = [];
         this._activeIndex = -1;
         this._disconnectTracking();
         this._setExpanded(false, true);
         if (this._els && this._els.list) {
           this._els.list.textContent = '';
+        }
+        if (this._els && this._els.rail) {
+          this._els.rail.textContent = '';
         }
         this._updateVisibility();
       }
@@ -1270,7 +1289,7 @@
     }
 
     /**
-     * 标签页隐藏时断开 MutationObserver / IntersectionObserver 并清理定时器；恢复可见时重建并补扫一次
+     * 标签页隐藏时断开 MutationObserver / ThemeObserver / IntersectionObserver 并清理定时器；恢复可见时重建并补扫一次
      */
     _handleVisibilityChange() {
       if (!this._initialized) return;
@@ -1282,10 +1301,16 @@
           this._mutationObserver.disconnect();
           this._mutationObserver = null;
         }
+        if (this._themeObserver) {
+          this._themeObserver.disconnect();
+          this._themeObserver = null;
+        }
         this._disconnectTracking();
         return;
       }
       if (!this._isFeatureEnabled()) return;
+      this._syncTheme();
+      this._startThemeWatcher();
       this._startDomObserver();
       this._handleRouteCheck(true);
     }
@@ -1309,6 +1334,10 @@
         if (this._mutationObserver) {
           this._mutationObserver.disconnect();
           this._mutationObserver = null;
+        }
+        if (this._themeObserver) {
+          this._themeObserver.disconnect();
+          this._themeObserver = null;
         }
         this._disconnectTracking();
         this._updateVisibility();
@@ -1995,7 +2024,80 @@
 
       row.appendChild(btn);
       row.appendChild(editBtn);
+
+      // 记录轻量渲染快照，供差量更新快速跳过无变更行
+      row._ghbIdx = idx;
+      row._ghbSummary = item.summary;
+      row._ghbCustomLabel = customLabel;
+      row._ghbDisplayLabel = displayLabel;
       return row;
+    }
+
+    /**
+     * 原地差量更新单个目录行（仅同步有变更的文案/序号/自定义态，不重建 DOM 节点，彻底消除重绘闪烁）
+     * @param {HTMLElement} row
+     * @param {number} idx
+     */
+    _patchRowElement(row, idx) {
+      if (row.classList.contains('ghb-nav-editing')) {
+        const freshRow = this._createRowElement(idx);
+        if (row.parentNode) {
+          row.parentNode.replaceChild(freshRow, row);
+        }
+        return;
+      }
+
+      const item = this._items[idx];
+      const customLabel = this._getCustomLabel(idx);
+      const displayLabel = customLabel || item.summary;
+
+      const sameIdx = row._ghbIdx === idx;
+      const sameSummary = row._ghbSummary === item.summary;
+      const sameCustom = row._ghbCustomLabel === customLabel;
+      const sameDisplay = row._ghbDisplayLabel === displayLabel;
+
+      if (sameIdx && sameSummary && sameCustom && sameDisplay) {
+        return;
+      }
+
+      row.classList.toggle('ghb-nav-custom', Boolean(customLabel));
+
+      const btn = row.firstElementChild;
+      const editBtn = btn ? btn.nextElementSibling : null;
+      if (
+        !(btn instanceof HTMLButtonElement) ||
+        !(editBtn instanceof HTMLButtonElement)
+      ) {
+        const freshRow = this._createRowElement(idx);
+        if (row.parentNode) {
+          row.parentNode.replaceChild(freshRow, row);
+        }
+        return;
+      }
+
+      if (!sameIdx) {
+        btn.setAttribute('data-ghb-nav-idx', String(idx));
+        editBtn.setAttribute('data-ghb-nav-edit', String(idx));
+        editBtn.setAttribute('aria-label', `重命名第 ${idx + 1} 轮`);
+        const numSpan = btn.querySelector('.ghb-nav-num');
+        if (numSpan) numSpan.textContent = formatOrder(idx);
+      }
+
+      if (!sameDisplay) {
+        const textSpan = btn.querySelector('.ghb-nav-text');
+        if (textSpan) textSpan.textContent = displayLabel;
+      }
+
+      if (!sameIdx || !sameSummary || !sameCustom) {
+        btn.title = customLabel
+          ? `${formatOrder(idx)}. ${customLabel}\n原提问：${item.summary}\n（双击可重命名）`
+          : `${formatOrder(idx)}. ${item.summary}\n（双击可自定义命名）`;
+      }
+
+      row._ghbIdx = idx;
+      row._ghbSummary = item.summary;
+      row._ghbCustomLabel = customLabel;
+      row._ghbDisplayLabel = displayLabel;
     }
 
     /**
@@ -2145,10 +2247,16 @@
     }
 
     /**
-     * 启动 400ms 防抖 DOM 观察器（严禁监听 characterData；第一时间过滤扩展自身节点与输入框打字变更）
+     * 启动 400ms 防抖 DOM 观察器（严禁监听 characterData；第一时间过滤扩展自身节点、输入框打字与 AI 流式回复内部变更）
      */
     _startDomObserver() {
       if (this._mutationObserver || !document.body || document.hidden || !this._pageActive) return;
+
+      const IGNORED_OBSERVER_ANCESTOR_SELECTOR =
+        '#ghb-nav-host, #ghb-ui-host, #ghb-fx-stage, #ghb-pet-stage, #ghb-bg-layer, #ghb-eyecare-layer, rich-textarea, [contenteditable="true"], textarea, input-area-v2, bard-input-area, input-container, .cdk-overlay-container, mat-ripple, .mat-ripple, bard-sidenav, side-navigation-content, model-response, message-content, code-block, model-thoughts';
+
+      const USER_QUERY_COMBINED_SELECTOR =
+        `${USER_QUERY_PRIMARY_SELECTOR}, ${USER_QUERY_FALLBACK_SELECTOR}`;
 
       const isIgnoredNode = (node) => {
         if (!node) return true;
@@ -2164,12 +2272,7 @@
         if (typeof cls === 'string' && (cls.startsWith('ghb-') || cls.includes(' ghb-'))) {
           return true;
         }
-        if (
-          el.closest &&
-          el.closest(
-            '#ghb-nav-host, #ghb-ui-host, #ghb-fx-stage, #ghb-pet-stage, #ghb-bg-layer, #ghb-eyecare-layer, rich-textarea, [contenteditable="true"], textarea, input-area-v2, bard-input-area, input-container, .cdk-overlay-container, mat-ripple, .mat-ripple, bard-sidenav, side-navigation-content'
-          )
-        ) {
+        if (el.closest && el.closest(IGNORED_OBSERVER_ANCESTOR_SELECTOR)) {
           return true;
         }
         return false;
@@ -2185,7 +2288,7 @@
           return;
         }
 
-        // 第一时间过滤扩展自身节点、输入框打字/换行变更、侧边栏悬停及浮层涟漪
+        // 第一时间过滤扩展自身节点、输入框打字/换行变更、侧边栏悬停、浮层涟漪及 model-response 内部 AI 吐字流式变更
         let hasRelevantChildChange = false;
         for (let i = 0; i < mutations.length; i += 1) {
           const m = mutations[i];
@@ -2211,22 +2314,25 @@
           if (!hasNonOwnChild) continue;
 
           hasRelevantChildChange = true;
-          break;
+
+          // 若变更发生在某条历史提问节点内部（例如用户原地编辑了历史提问），标脏以触发定向重读摘要
+          const targetEl =
+            m.target && m.target.nodeType === 1
+              ? /** @type {Element} */ (m.target)
+              : m.target
+                ? m.target.parentElement
+                : null;
+          if (targetEl && targetEl.closest) {
+            const editedQuery = targetEl.closest(USER_QUERY_COMBINED_SELECTOR);
+            if (editedQuery instanceof HTMLElement) {
+              this._dirtyQueryNodes.add(editedQuery);
+            }
+          }
         }
 
         if (!hasRelevantChildChange) return;
 
-        // AI 流式输出期间严禁高频重绘：仅当提问节点总数变化或存在尚未填充完成的占位摘要时才安排防抖扫描
-        if (this._interactionState === 'thinking') {
-          const currentCount = this._countUserQueriesFast();
-          const hasUnresolvedPlaceholder = this._items.some(
-            (it) => it.summary === '[未命名提问]'
-          );
-          if (currentCount === this._items.length && !hasUnresolvedPlaceholder) {
-            return;
-          }
-        }
-
+        // AI 流式吐字期已在上游忽略 model-response 内部变更，此处直接走 400ms 防抖扫描，零全页查询
         this._scheduleScan(false);
       });
 
@@ -2235,15 +2341,6 @@
         subtree: true,
         characterData: false
       });
-    }
-
-    /**
-     * 快速统计当前页面用户提问数量（用于流式输出期极低开销短路判定）
-     */
-    _countUserQueriesFast() {
-      const primary = document.querySelectorAll(USER_QUERY_PRIMARY_SELECTOR);
-      if (primary.length > 0) return primary.length;
-      return document.querySelectorAll(USER_QUERY_FALLBACK_SELECTOR).length;
     }
 
     /**
@@ -2273,29 +2370,32 @@
     }
 
     /**
-     * 查询并去重当前对话中的所有用户提问节点
+     * 查询并去重当前对话中的所有用户提问节点（O(N) 祖先 closest 判断，消除 O(N^2) 嵌套 contains 检测）
      * @returns {HTMLElement[]}
      */
     _queryUserElements() {
-      let rawList = Array.from(document.querySelectorAll(USER_QUERY_PRIMARY_SELECTOR));
+      let activeSelector = USER_QUERY_PRIMARY_SELECTOR;
+      let rawList = document.querySelectorAll(USER_QUERY_PRIMARY_SELECTOR);
       if (rawList.length === 0) {
-        rawList = Array.from(document.querySelectorAll(USER_QUERY_FALLBACK_SELECTOR));
+        activeSelector = USER_QUERY_FALLBACK_SELECTOR;
+        rawList = document.querySelectorAll(USER_QUERY_FALLBACK_SELECTOR);
       }
 
       const valid = [];
       for (let i = 0; i < rawList.length; i += 1) {
         const el = rawList[i];
         if (!(el instanceof HTMLElement) || !el.isConnected) continue;
-        // 排除被其他已匹配用户提问节点包含的嵌套子节点
-        const isNested = valid.some((parent) => parent.contains(el));
-        if (isNested) continue;
+        // O(1) 沿父链向上检查是否嵌套在同类用户提问节点内
+        if (el.parentElement && el.parentElement.closest(activeSelector)) {
+          continue;
+        }
         valid.push(el);
       }
       return valid;
     }
 
     /**
-     * 扫描对话提问并仅在列表实质变化时刷新目录 DOM（编辑态下延后重绘，绝不打断输入）
+     * 扫描对话提问并仅在列表实质变化时差量刷新目录 DOM（历史已缓存节点跳过 textContent.length 重读，仅校验末尾 1~2 轮与编辑节点）
      * @param {boolean} forceReset
      */
     _scanNow(forceReset) {
@@ -2311,23 +2411,50 @@
 
       const idChanged = this._syncConversationIdentity();
       const elements = this._queryUserElements();
-      const nextItems = elements.map((el) => {
-        const sig = `${el.childElementCount}:${el.textContent ? el.textContent.length : 0}`;
+      const total = elements.length;
+      const nextItems = new Array(total);
+
+      for (let i = 0; i < total; i += 1) {
+        const el = elements[i];
         const cached = this._summaryCache.get(el);
+        const isTail = i >= total - 2;
+        const isDirty = Boolean(forceReset || idChanged || this._dirtyQueryNodes.has(el));
         let summary;
-        if (cached && cached.sig === sig && cached.summary !== '[未命名提问]') {
+
+        if (!isTail && !isDirty && cached && cached.summary && cached.summary !== '[未命名提问]') {
+          // 历史稳定轮次直接复用 WeakMap 缓存，完全跳过整棵子树的 textContent.length 重读
           summary = cached.summary;
         } else {
-          summary = extractQuerySummary(el);
-          this._summaryCache.set(el, { sig, summary });
+          const sig = `${el.childElementCount}:${el.textContent ? el.textContent.length : 0}`;
+          if (cached && cached.sig === sig && cached.summary !== '[未命名提问]') {
+            summary = cached.summary;
+          } else {
+            summary = extractQuerySummary(el);
+            this._summaryCache.set(el, { sig, summary });
+          }
+          if (this._dirtyQueryNodes.has(el)) {
+            this._dirtyQueryNodes.delete(el);
+          }
         }
-        return {
+
+        const prevItem = this._items[i];
+        const reusePrev = prevItem && prevItem.element === el && !isDirty;
+        const targetEl =
+          reusePrev && prevItem.targetEl && prevItem.targetEl.isConnected
+            ? prevItem.targetEl
+            : resolveHighlightTarget(el);
+        const containerEl =
+          reusePrev && prevItem.containerEl && prevItem.containerEl.isConnected
+            ? prevItem.containerEl
+            : /** @type {HTMLElement | null} */ (el.closest('.conversation-container'));
+
+        nextItems[i] = {
           element: el,
-          targetEl: resolveHighlightTarget(el),
-          containerEl: /** @type {HTMLElement | null} */ (el.closest('.conversation-container')),
+          targetEl,
+          containerEl,
           summary
         };
-      });
+      }
 
       const changed = forceReset || idChanged || !this._isSameItemList(this._items, nextItems);
       if (!changed) {
@@ -2342,6 +2469,11 @@
         this._activeIndex = -1;
         this._setExpanded(false, true);
         this._disconnectTracking();
+        if (this._els.list) this._els.list.textContent = '';
+        if (this._els.rail) this._els.rail.textContent = '';
+        this._railMap = [];
+        if (this._els.count) this._els.count.textContent = `共 ${this._items.length} 轮`;
+        this._syncClearButtonVisibility();
         this._updateVisibility();
         return;
       }
@@ -2350,7 +2482,7 @@
       this._updateVisibility();
       this._setupTracking();
       if (this._isJumpLocked() && this._activeIndex >= 0 && this._activeIndex < this._items.length) {
-        this._applyActiveIndex(this._activeIndex, true);
+        this._applyActiveIndex(this._activeIndex, true, { skipCardScroll: true });
       } else {
         this._updateActiveIndex(true);
       }
@@ -2393,7 +2525,7 @@
     }
 
     /**
-     * 渲染右侧极细导轨指示点与展开态提问目录列表
+     * 差量 / 尾部增量渲染右侧极细导轨指示点与展开态提问目录列表（避免整表清空重绘引发闪烁）
      */
     _renderListAndRail() {
       const { rail, list, count } = this._els;
@@ -2401,31 +2533,58 @@
 
       const total = this._items.length;
 
-      // 1. 渲染目录列表
-      const listFrag = document.createDocumentFragment();
-      for (let i = 0; i < total; i += 1) {
-        listFrag.appendChild(this._createRowElement(i));
+      // 1. 按索引差量更新目录列表：先裁剪多余尾部行，再原地 patch 变更行，最后批量追加新增尾部行
+      while (list.children.length > total) {
+        if (list.lastElementChild) {
+          list.lastElementChild.remove();
+        } else {
+          break;
+        }
       }
-      list.textContent = '';
-      list.appendChild(listFrag);
 
-      // 2. 渲染极细导轨小短线（超过 MAX_RAIL_DOTS 时均匀映射，保证导轨永远轻盈紧凑）
-      const dotCount = Math.min(total, MAX_RAIL_DOTS);
-      this._railMap = [];
-      const railFrag = document.createDocumentFragment();
-      for (let d = 0; d < dotCount; d += 1) {
-        const dot = document.createElement('span');
-        dot.className = 'ghb-nav-dot';
-        railFrag.appendChild(dot);
-        this._railMap.push(dot);
+      const existingCount = list.children.length;
+      for (let i = 0; i < existingCount; i += 1) {
+        if (i === this._editingIndex) continue;
+        const row = list.children[i];
+        if (row instanceof HTMLElement) {
+          this._patchRowElement(row, i);
+        }
       }
-      rail.textContent = '';
-      rail.appendChild(railFrag);
+
+      if (total > existingCount) {
+        const listFrag = document.createDocumentFragment();
+        for (let i = existingCount; i < total; i += 1) {
+          listFrag.appendChild(this._createRowElement(i));
+        }
+        list.appendChild(listFrag);
+      }
+
+      // 2. 差量同步极细导轨小短线（超过 MAX_RAIL_DOTS 时均匀映射，保证导轨永远轻盈紧凑）
+      const dotCount = Math.min(total, MAX_RAIL_DOTS);
+      while (this._railMap.length > dotCount) {
+        const tailDot = this._railMap.pop();
+        if (tailDot && tailDot.parentNode) {
+          tailDot.parentNode.removeChild(tailDot);
+        }
+      }
+      if (this._railMap.length < dotCount) {
+        const railFrag = document.createDocumentFragment();
+        for (let d = this._railMap.length; d < dotCount; d += 1) {
+          const dot = document.createElement('span');
+          dot.className = 'ghb-nav-dot';
+          railFrag.appendChild(dot);
+          this._railMap.push(dot);
+        }
+        rail.appendChild(railFrag);
+      }
       this._syncRailLabeledDots();
 
       // 3. 更新总轮数文案与清空命名按钮显隐
       if (count) {
-        count.textContent = `共 ${total} 轮`;
+        const nextCountText = `共 ${total} 轮`;
+        if (count.textContent !== nextCountText) {
+          count.textContent = nextCountText;
+        }
       }
       this._syncClearButtonVisibility();
     }
@@ -2456,7 +2615,7 @@
     }
 
     /**
-     * 挂载 IntersectionObserver 与节流滚动监听，实时追踪当前阅读轮次
+     * 挂载 IntersectionObserver（维护实时可见容器集）与节流滚动监听，追踪当前阅读轮次
      */
     _setupTracking() {
       this._disconnectTracking();
@@ -2468,13 +2627,21 @@
       if (typeof IntersectionObserver === 'function') {
         try {
           this._intersectionObserver = new IntersectionObserver(
-            () => {
+            (entries) => {
+              for (let i = 0; i < entries.length; i += 1) {
+                const entry = entries[i];
+                if (entry.isIntersecting) {
+                  this._visibleTurnTargets.add(entry.target);
+                } else {
+                  this._visibleTurnTargets.delete(entry.target);
+                }
+              }
               this._onScrollThrottled();
             },
             {
               root: scroller || null,
-              rootMargin: '-12% 0px -48% 0px',
-              threshold: [0, 0.25, 0.75]
+              rootMargin: '80px 0px 80px 0px',
+              threshold: [0, 0.1, 0.5]
             }
           );
 
@@ -2483,10 +2650,13 @@
               this._items[i].containerEl && this._items[i].containerEl.isConnected
                 ? this._items[i].containerEl
                 : this._items[i].element;
+            this._targetToIndex.set(observeTarget, i);
             this._intersectionObserver.observe(observeTarget);
           }
         } catch (_err) {
           this._intersectionObserver = null;
+          this._visibleTurnTargets.clear();
+          this._targetToIndex.clear();
         }
       }
 
@@ -2495,13 +2665,15 @@
     }
 
     /**
-     * 解绑当前阅读位置监听
+     * 解绑当前阅读位置监听并清空可见容器集
      */
     _disconnectTracking() {
       if (this._intersectionObserver) {
         this._intersectionObserver.disconnect();
         this._intersectionObserver = null;
       }
+      this._visibleTurnTargets.clear();
+      this._targetToIndex.clear();
       if (this._observedScrollEl) {
         this._observedScrollEl.removeEventListener('scroll', this._boundOnContainerScroll);
         this._observedScrollEl = null;
@@ -2645,30 +2817,23 @@
     }
 
     /**
-     * 计算并更新当前视口所在的提问索引（在 rAF 中先一次性批量读取全部 rect，再执行高亮 DOM 写入）：
-     * 1. 兼容 content-visibility: auto 离屏折叠态：忽略 0×0 退化子节点矩形，优先使用轮次容器 .conversation-container；
-     * 2. 兼容超长单条回复占满整屏：即使视口内无任何 user-query，参考线仍精准命中当前轮次的 .conversation-container，不跳回错误序号。
-     * @param {boolean} forceSync
+     * 对给定候选轮次索引执行一次性批量矩形测量与锚点判定
+     * @param {number[]} indices 升序去重后的候选轮次索引
+     * @param {{ top: number, bottom: number, height: number }} viewRect
+     * @param {number} anchorY
      */
-    _updateActiveIndex(forceSync) {
-      const total = this._items.length;
-      if (total === 0) return;
+    _evaluateTurnIndices(indices, viewRect, anchorY) {
+      const len = indices.length;
+      const queryRects = new Array(len);
+      const containerRects = new Array(len);
 
       // Phase 1: 批量只读测量
-      const scroller =
-        this._observedScrollEl && this._observedScrollEl.isConnected
-          ? this._observedScrollEl
-          : null;
-      const viewRect = this._getScrollViewport(scroller);
-
-      const queryRects = new Array(total);
-      const containerRects = new Array(total);
-      for (let i = 0; i < total; i += 1) {
-        const item = this._items[i];
-        const el = item.element;
+      for (let k = 0; k < len; k += 1) {
+        const item = this._items[indices[k]];
+        const el = item && item.element;
         if (el && el.isConnected) {
           const qr = el.getBoundingClientRect();
-          queryRects[i] = qr.width > 0 || qr.height > 0 ? qr : null;
+          queryRects[k] = qr.width > 0 || qr.height > 0 ? qr : null;
 
           let containerEl = item.containerEl;
           if (!containerEl || !containerEl.isConnected) {
@@ -2677,41 +2842,49 @@
           }
           if (containerEl) {
             const cr = containerEl.getBoundingClientRect();
-            containerRects[i] = cr.width > 0 || cr.height > 0 ? cr : null;
+            containerRects[k] = cr.width > 0 || cr.height > 0 ? cr : null;
           } else {
-            containerRects[i] = null;
+            containerRects[k] = null;
           }
         } else {
-          queryRects[i] = null;
-          containerRects[i] = null;
+          queryRects[k] = null;
+          containerRects[k] = null;
         }
       }
 
-      // Phase 2: 纯计算确定当前激活索引（参考线置于视口中上部黄金阅读区）
-      const anchorY = viewRect.top + Math.min(viewRect.height * 0.3, 240);
+      // Phase 2: 纯计算判定
       let containingTurnIdx = -1;
       let bestVisibleQueryIdx = -1;
       let bestVisibleQueryDist = Infinity;
       let lastAboveIdx = -1;
       let firstValidIdx = -1;
+      let hasAnyInViewport = false;
+      let hasAnyBelowAnchor = false;
 
-      for (let i = 0; i < total; i += 1) {
-        const qRect = queryRects[i];
-        const cRect = containerRects[i];
+      for (let k = 0; k < len; k += 1) {
+        const idx = indices[k];
+        const qRect = queryRects[k];
+        const cRect = containerRects[k];
         const effRect = cRect || qRect;
         if (!effRect) continue;
 
         if (firstValidIdx < 0) {
-          firstValidIdx = i;
+          firstValidIdx = idx;
+        }
+
+        if (effRect.bottom >= viewRect.top && effRect.top <= viewRect.bottom) {
+          hasAnyInViewport = true;
         }
 
         // 优先匹配整轮容器（含 user-query + model-response）直接覆盖参考线的轮次（解决超长回复占满整屏）
         if (cRect && cRect.top <= anchorY && cRect.bottom >= anchorY) {
-          containingTurnIdx = i;
+          containingTurnIdx = idx;
         }
 
         if (effRect.top <= anchorY) {
-          lastAboveIdx = i;
+          lastAboveIdx = idx;
+        } else {
+          hasAnyBelowAnchor = true;
         }
 
         if (qRect) {
@@ -2721,24 +2894,104 @@
             const dist = Math.abs(midY - anchorY);
             if (dist < bestVisibleQueryDist) {
               bestVisibleQueryDist = dist;
-              bestVisibleQueryIdx = i;
+              bestVisibleQueryIdx = idx;
             }
           }
         }
       }
 
+      return {
+        containingTurnIdx,
+        bestVisibleQueryIdx,
+        bestVisibleQueryDist,
+        lastAboveIdx,
+        firstValidIdx,
+        hasAnyInViewport,
+        hasAnyBelowAnchor
+      };
+    }
+
+    /**
+     * 计算并更新当前视口所在的提问索引（优先仅测量 IntersectionObserver 可见轮次，超长回复或极速滚屏自动兜底）：
+     * 1. 常规滚动仅测可见容器集（通常 1~5 项），大幅降低长对话 getBoundingClientRect() 开销；
+     * 2. 超长单条回复占满整屏时，其 .conversation-container 与视口相交直接命中 containingTurnIdx；
+     * 3. 若极速拖动滚动条导致 IO 尚未回传新可见集或候选未能闭合参考线，自动回退全量补测确保 100% 精准。
+     * @param {boolean} forceSync
+     */
+    _updateActiveIndex(forceSync) {
+      const total = this._items.length;
+      if (total === 0) return;
+
+      const scroller =
+        this._observedScrollEl && this._observedScrollEl.isConnected
+          ? this._observedScrollEl
+          : null;
+      const viewRect = this._getScrollViewport(scroller);
+      const anchorY = viewRect.top + Math.min(viewRect.height * 0.3, 240);
+
+      let result = null;
+      let usedFullScan = false;
+
+      if (this._intersectionObserver && this._visibleTurnTargets.size > 0 && total > 6) {
+        const candSet = new Set();
+        this._visibleTurnTargets.forEach((target) => {
+          const idx = this._targetToIndex.get(target);
+          if (typeof idx === 'number' && idx >= 0 && idx < total) {
+            candSet.add(idx);
+          }
+        });
+        if (this._activeIndex >= 0 && this._activeIndex < total) {
+          candSet.add(this._activeIndex);
+          if (this._activeIndex > 0) candSet.add(this._activeIndex - 1);
+          if (this._activeIndex + 1 < total) candSet.add(this._activeIndex + 1);
+        }
+
+        if (candSet.size > 0) {
+          const candIndices = Array.from(candSet).sort((a, b) => a - b);
+          const partial = this._evaluateTurnIndices(candIndices, viewRect, anchorY);
+
+          // 候选集高置信度命中条件：
+          // 1. 某轮整容器直接覆盖参考线（含超长回复占满整屏）；
+          // 2. 命中了参考线附近的可见提问；
+          // 3. 候选集在视口内且完整夹住了参考线（相邻轮次 lastAboveIdx 与 lastAboveIdx + 1 均在候选集内）或已到首尾边界。
+          const bracketed =
+            partial.lastAboveIdx >= 0 &&
+            (partial.lastAboveIdx === total - 1 || candSet.has(partial.lastAboveIdx + 1));
+          const atTopBoundary =
+            partial.lastAboveIdx < 0 && partial.hasAnyBelowAnchor && candSet.has(0);
+
+          if (
+            partial.containingTurnIdx >= 0 ||
+            (partial.hasAnyInViewport && (partial.bestVisibleQueryIdx >= 0 || bracketed || atTopBoundary))
+          ) {
+            result = partial;
+          }
+        }
+      }
+
+      if (!result) {
+        usedFullScan = true;
+        const allIndices = new Array(total);
+        for (let i = 0; i < total; i += 1) {
+          allIndices[i] = i;
+        }
+        result = this._evaluateTurnIndices(allIndices, viewRect, anchorY);
+      }
+
       let nextIdx = this._activeIndex >= 0 && this._activeIndex < total ? this._activeIndex : 0;
-      if (containingTurnIdx >= 0) {
-        nextIdx = containingTurnIdx;
-      } else if (lastAboveIdx >= 0) {
+      if (result.containingTurnIdx >= 0) {
+        nextIdx = result.containingTurnIdx;
+      } else if (result.lastAboveIdx >= 0) {
         nextIdx =
-          bestVisibleQueryIdx >= 0 && bestVisibleQueryDist < viewRect.height * 0.25
-            ? bestVisibleQueryIdx
-            : lastAboveIdx;
-      } else if (bestVisibleQueryIdx >= 0) {
-        nextIdx = bestVisibleQueryIdx;
-      } else if (firstValidIdx >= 0) {
-        nextIdx = firstValidIdx;
+          result.bestVisibleQueryIdx >= 0 && result.bestVisibleQueryDist < viewRect.height * 0.25
+            ? result.bestVisibleQueryIdx
+            : result.lastAboveIdx;
+      } else if (result.bestVisibleQueryIdx >= 0) {
+        nextIdx = result.bestVisibleQueryIdx;
+      } else if (result.firstValidIdx >= 0) {
+        nextIdx = result.firstValidIdx;
+      } else if (!usedFullScan) {
+        nextIdx = 0;
       }
 
       // Phase 3: 批量 DOM 写入
@@ -2749,8 +3002,9 @@
      * 增量切换高亮 class（仅改动新旧两项，零整表重绘）
      * @param {number} nextIdx
      * @param {boolean} force
+     * @param {{ skipCardScroll?: boolean }} [options]
      */
-    _applyActiveIndex(nextIdx, force) {
+    _applyActiveIndex(nextIdx, force, options = {}) {
       const total = this._items.length;
       if (total === 0) return;
       const clamped = Math.min(total - 1, Math.max(0, nextIdx));
@@ -2761,7 +3015,7 @@
 
       const listEl = this._els.list;
       if (listEl) {
-        if (prevIdx >= 0 && listEl.children[prevIdx]) {
+        if (prevIdx >= 0 && prevIdx !== clamped && listEl.children[prevIdx]) {
           listEl.children[prevIdx].classList.remove('ghb-nav-active');
         }
         if (listEl.children[clamped]) {
@@ -2779,16 +3033,19 @@
       }
 
       if (this._els.pos) {
-        this._els.pos.textContent = `${formatOrder(clamped)} / ${formatOrder(total - 1)}`;
+        const posText = `${formatOrder(clamped)} / ${formatOrder(total - 1)}`;
+        if (this._els.pos.textContent !== posText) {
+          this._els.pos.textContent = posText;
+        }
       }
 
-      if (this._expanded && this._editingIndex < 0) {
+      if (!options.skipCardScroll && this._expanded && this._editingIndex < 0) {
         this._ensureActiveItemVisibleInCard();
       }
     }
 
     /**
-     * 展开态下，若当前高亮条目超出目录列表视野则轻柔滚入
+     * 展开态下，若当前高亮条目完整落在目录列表可视区内则不作任何滚动；仅当越界时才轻柔滚入
      */
     _ensureActiveItemVisibleInCard() {
       const listEl = this._els.list;
@@ -2796,20 +3053,24 @@
       const activeItem = listEl.children[this._activeIndex];
       if (!(activeItem instanceof HTMLElement)) return;
 
-      const itemTop = activeItem.offsetTop;
-      const itemBottom = itemTop + activeItem.offsetHeight;
-      const viewTop = listEl.scrollTop;
-      const viewBottom = viewTop + listEl.clientHeight;
+      const listRect = listEl.getBoundingClientRect();
+      const itemRect = activeItem.getBoundingClientRect();
+      if (listRect.height <= 0 || itemRect.height <= 0) return;
 
-      if (itemTop < viewTop + 6) {
-        listEl.scrollTop = Math.max(0, itemTop - 8);
-      } else if (itemBottom > viewBottom - 6) {
-        listEl.scrollTop = Math.max(0, itemBottom - listEl.clientHeight + 8);
+      // 已完整处于目录可视区内（允许 1px 亚像素容差），禁止触发目录自身滚动，彻底消除旁栏微抖
+      if (itemRect.top >= listRect.top - 1 && itemRect.bottom <= listRect.bottom + 1) {
+        return;
+      }
+
+      if (itemRect.top < listRect.top) {
+        listEl.scrollTop = Math.max(0, listEl.scrollTop - (listRect.top - itemRect.top) - 6);
+      } else if (itemRect.bottom > listRect.bottom) {
+        listEl.scrollTop = Math.max(0, listEl.scrollTop + (itemRect.bottom - listRect.bottom) + 6);
       }
     }
 
     /**
-     * 取消正在进行的跳转校准会话并解绑用户滚动中断监听
+     * 取消正在进行的跳转校准会话、恢复滚动容器 overflow-anchor 并解绑用户滚动中断监听
      * @param {boolean} [releaseLock]
      */
     _cancelJumpCalibration(releaseLock = false) {
@@ -2825,6 +3086,9 @@
         if (typeof session.unbindInterrupt === 'function') {
           session.unbindInterrupt();
         }
+        if (typeof session.restoreOverflowAnchor === 'function') {
+          session.restoreOverflowAnchor();
+        }
         this._jumpSession = null;
       }
       if (this._jumpVerifyTimer !== null) {
@@ -2838,11 +3102,12 @@
 
     /**
      * 收敛式两段校准跳转（完美兼容历史轮次 content-visibility: auto 展开后的真实高度变化）：
-     * 1. 立即锁定高亮至目标索引并施加跳转锁，防止展开过程被 scroll 事件误刷计数；
-     * 2. 跨距大于 2 屏或目标尚处折叠态时直接 instant 滚入视口触发周边真实高度展开（短跨距保持 smooth）；
-     * 3. 通过 rAF + 短定时最多 5 次、总时长上限 450ms 持续核对目标相对滚动容器顶部偏移，
-     *    偏差 > 16px 立即 instant 补齐，连续 2 帧偏差 <= 16px 稳定后才触发 _triggerJumpFlash；
-     * 4. 校准期间若检测到用户手动滚轮/触摸/键盘滚动，立即中止校准释放锁，绝不抢滚动条。
+     * 1. 校准会话期间给滚动容器临时设置 overflow-anchor: none（结束/中止/卸载时恢复原值），防止滚动锚定与脚本补齐互相拉扯；
+     * 2. 立即锁定高亮至目标索引并施加跳转锁，点击目录项若已在可视区内不触发目录列表自身滚动；
+     * 3. 跨距大于 2 屏或目标尚处折叠态时直接 instant 滚入视口触发周边真实高度展开（短跨距保持 smooth）；
+     * 4. 通过 rAF + 短定时最多 5 次、总时长上限 450ms 持续核对目标相对滚动容器顶部偏移，
+     *    偏差 > 24px 立即 instant 补齐，连续 2 帧偏差 <= 24px 稳定后才触发 _triggerJumpFlash；
+     * 5. 校准期间若检测到用户手动滚轮/触摸/键盘滚动，立即中止校准释放锁与锚定覆盖，绝不抢滚动条。
      * @param {number} idx
      */
     _jumpToIndex(idx) {
@@ -2856,7 +3121,10 @@
 
       const startTime = performance.now();
       this._jumpLockUntil = startTime + JUMP_LOCK_MS;
-      this._applyActiveIndex(idx, true);
+      // 点击目录项时，仅在目标索引不同于当前高亮索引时更新高亮；且跳过目录自身强制滚动以防旁栏微抖
+      if (this._activeIndex !== idx) {
+        this._applyActiveIndex(idx, false, { skipCardScroll: true });
+      }
 
       const scroller =
         this._observedScrollEl && this._observedScrollEl.isConnected
@@ -2864,6 +3132,47 @@
           : this._findScrollContainer();
       if (scroller && scroller !== this._observedScrollEl) {
         this._observedScrollEl = scroller;
+      }
+
+      // 校准会话期间临时禁用浏览器滚动锚定，消除 content-visibility: auto 展开时的来回拉扯微抖
+      const anchorTarget =
+        scroller && scroller.isConnected
+          ? scroller
+          : /** @type {HTMLElement | null} */ (document.scrollingElement || document.documentElement);
+      let anchorRestored = false;
+      const prevOverflowAnchorVal =
+        anchorTarget && anchorTarget.style
+          ? anchorTarget.style.getPropertyValue('overflow-anchor')
+          : '';
+      const prevOverflowAnchorPriority =
+        anchorTarget && anchorTarget.style
+          ? anchorTarget.style.getPropertyPriority('overflow-anchor')
+          : '';
+
+      const restoreOverflowAnchor = () => {
+        if (anchorRestored) return;
+        anchorRestored = true;
+        global.removeEventListener('pagehide', restoreOverflowAnchor);
+        global.removeEventListener('beforeunload', restoreOverflowAnchor);
+        if (anchorTarget && anchorTarget.style) {
+          if (prevOverflowAnchorVal) {
+            anchorTarget.style.setProperty(
+              'overflow-anchor',
+              prevOverflowAnchorVal,
+              prevOverflowAnchorPriority
+            );
+          } else {
+            anchorTarget.style.removeProperty('overflow-anchor');
+          }
+        }
+      };
+
+      if (anchorTarget && anchorTarget.style) {
+        anchorTarget.style.setProperty('overflow-anchor', 'none');
+        global.addEventListener('pagehide', restoreOverflowAnchor, { once: true });
+        global.addEventListener('beforeunload', restoreOverflowAnchor, { once: true });
+      } else {
+        anchorRestored = true;
       }
 
       const initVp = this._getScrollViewport(scroller);
@@ -2899,7 +3208,8 @@
         stableFrames: 0,
         waitingSmooth: !useInstantFirst,
         prevScrollTop: initVp.scrollTop,
-        unbindInterrupt: null
+        unbindInterrupt: null,
+        restoreOverflowAnchor
       };
 
       const onUserScrollInterrupt = (event) => {
@@ -2954,6 +3264,10 @@
           session.unbindInterrupt();
           session.unbindInterrupt = null;
         }
+        if (typeof session.restoreOverflowAnchor === 'function') {
+          session.restoreOverflowAnchor();
+          session.restoreOverflowAnchor = null;
+        }
         this._jumpSession = null;
 
         const liveItem = this._items[idx];
@@ -2967,7 +3281,7 @@
           this._triggerJumpFlash(flashEl);
         }
 
-        // 保留短暂尾帧锁防滞后 scroll 抖动，随后核对一次确保高亮行与右上角计数与视口目标完全一致
+        // 保留短暂尾帧锁防滞后 scroll 抖动，随后核对一次：若 _activeIndex 已等于目标索引则跳过重复 DOM 更新与目录滚动
         const lockUntil = Math.max(startTime + JUMP_LOCK_MS, performance.now() + 100);
         this._jumpLockUntil = lockUntil;
         const verifyDelay = Math.max(60, Math.round(lockUntil - performance.now()) + 16);
@@ -2979,7 +3293,7 @@
           this._jumpLockUntil = 0;
           const checkItem = this._items[idx];
           if (!checkItem || !checkItem.element || !checkItem.element.isConnected) {
-            this._updateActiveIndex(true);
+            this._updateActiveIndex(false);
             return;
           }
           const vp = this._getScrollViewport(scroller);
@@ -2989,9 +3303,11 @@
             checkMeasured.rect.bottom >= vp.top + 8 &&
             checkMeasured.rect.top <= vp.bottom - 8;
           if (isTargetInView) {
-            this._applyActiveIndex(idx, true);
+            if (this._activeIndex !== idx) {
+              this._applyActiveIndex(idx, false);
+            }
           } else {
-            this._updateActiveIndex(true);
+            this._updateActiveIndex(false);
           }
         }, verifyDelay);
       };
@@ -3084,27 +3400,39 @@
     }
 
     /**
-     * 给目标提问卡片叠加一次柔和的 1.2s 淡光边框闪动提示
+     * 给目标提问卡片叠加一次柔和的 1.2s 淡光边框闪动提示（零强制回流：移除类 -> 下一帧 rAF 添类触发）
      * @param {HTMLElement} targetEl
      */
     _triggerJumpFlash(targetEl) {
-      if (!(targetEl instanceof HTMLElement)) return;
+      if (!(targetEl instanceof HTMLElement) || !targetEl.isConnected) return;
 
-      const prevTimer = this._flashCleanupMap.get(targetEl);
-      if (prevTimer) {
-        clearTimeout(prevTimer);
+      const prev = this._flashCleanupMap.get(targetEl);
+      if (prev) {
+        if (prev.rafId !== null) {
+          cancelAnimationFrame(prev.rafId);
+        }
+        if (prev.timer !== null) {
+          clearTimeout(prev.timer);
+        }
       }
 
       targetEl.classList.remove('ghb-nav-jump-flash');
-      void targetEl.offsetWidth;
-      targetEl.classList.add('ghb-nav-jump-flash');
 
-      const timer = setTimeout(() => {
-        targetEl.classList.remove('ghb-nav-jump-flash');
-        this._flashCleanupMap.delete(targetEl);
-      }, JUMP_FLASH_MS + 80);
+      const record = { rafId: null, timer: null };
+      record.rafId = requestAnimationFrame(() => {
+        record.rafId = null;
+        if (!targetEl.isConnected) {
+          this._flashCleanupMap.delete(targetEl);
+          return;
+        }
+        targetEl.classList.add('ghb-nav-jump-flash');
+        record.timer = setTimeout(() => {
+          targetEl.classList.remove('ghb-nav-jump-flash');
+          this._flashCleanupMap.delete(targetEl);
+        }, JUMP_FLASH_MS + 80);
+      });
 
-      this._flashCleanupMap.set(targetEl, timer);
+      this._flashCleanupMap.set(targetEl, record);
     }
 
     /**

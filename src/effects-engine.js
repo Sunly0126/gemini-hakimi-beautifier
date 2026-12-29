@@ -254,6 +254,10 @@
         }
       }
 
+      if (Themes && typeof Themes.clearCache === 'function') {
+        Themes.clearCache();
+      }
+
       if (this._stageEl && this._stageEl.parentNode) {
         this._stageEl.parentNode.removeChild(this._stageEl);
       } else {

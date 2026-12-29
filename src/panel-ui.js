@@ -3773,6 +3773,7 @@
     }
 
     _syncLocatorStatusUI() {
+      if (!this._isOpen) return;
       const el = this._els.locatorStatus;
       if (!el) return;
       const { located, rect, state } = this._locatorInfo;
@@ -3848,6 +3849,7 @@
       const justMounted = this._ensureDrawerMounted();
       this._isOpen = true;
       this._syncFabUI();
+      this._syncLocatorStatusUI();
 
       if (!this._boundEscKeyHandler) {
         this._boundEscKeyHandler = (event) => {
@@ -3895,6 +3897,37 @@
 
     isOpen() {
       return this._isOpen;
+    }
+
+    /**
+     * 销毁设置面板、解绑 window.resize / Esc 全局监听并清理定时器与 Shadow 宿主
+     */
+    destroy() {
+      global.removeEventListener('resize', this._boundResizeHandler);
+      if (this._boundEscKeyHandler) {
+        document.removeEventListener('keydown', this._boundEscKeyHandler);
+        this._boundEscKeyHandler = null;
+      }
+      clearTimeout(this._resetTimer);
+      clearTimeout(this._statusTimer);
+      this._resetTimer = null;
+      this._statusTimer = null;
+      this._isOpen = false;
+      this._drawerMounted = false;
+      this._dragState = null;
+
+      if (this._host && this._host.parentNode) {
+        this._host.parentNode.removeChild(this._host);
+      } else {
+        const orphan = document.getElementById(HOST_ID);
+        if (orphan && orphan.parentNode) {
+          orphan.parentNode.removeChild(orphan);
+        }
+      }
+      this._host = null;
+      this._shadow = null;
+      this._rootEl = null;
+      this._els = {};
     }
 
     /**
