@@ -31,12 +31,12 @@
 
   /** 最大设备像素比上限 */
   const MAX_DPR = 1.5;
-  /** 约 30fps 节流间隔（ms） */
+  /** 常规态约 30fps 节流间隔（ms） */
   const FRAME_INTERVAL_MS = 31;
+  /** 打字态降频约 12fps 节流间隔（ms），减少输入期 Canvas 绘制压力 */
+  const TYPING_FRAME_INTERVAL_MS = 83;
   /** 发送彩蛋冷却间隔（ms） */
   const BURST_COOLDOWN_MS = 800;
-  /** 对话微积累低频检测最小间隔（ms） */
-  const ACCUM_POLL_INTERVAL_MS = 2200;
 
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
@@ -100,11 +100,10 @@
       this._interactionState = 'idle';
       this._pageActive = true;
 
-      // 输入框目标与几何缓存
+      // 输入框目标与几何缓存（几何与重对齐 100% 由 DomLocator 事件驱动同步，零本地轮询）
       this._inputEl = null;
       this._inputRect = null;
       this._cachedStyleSnapshot = null;
-      this._lastAnchorVerifyAt = 0;
       this._stageW = 0;
       this._stageH = 0;
       this._dpr = 1;
@@ -117,12 +116,11 @@
       this._surfaceIsLight = true;
       this._lastToneCheckAt = 0;
 
-      // 对话微积累状态（0 ~ 1）
+      // 对话微积累状态（0 ~ 1，纯事件驱动：切对话/发送/收到回复/配置启用时更新）
       this._lastRouteKey = '';
       this._messageCount = 0;
       this._accumulation = 0;
       this._lastAccumCheckAt = 0;
-      this._accumPollTimer = null;
 
       // 脏标记（第 1 层静态主题、第 2 层边角、第 3 层细边框按需重绘，避免无意义每帧重绘）
       this._cornersDirty = true;
@@ -223,8 +221,6 @@
         document.addEventListener('visibilitychange', this._boundVisibilityChange);
         this._listeningVisibility = true;
       }
-
-      this._startAccumPoll();
     }
 
     /**
@@ -232,7 +228,6 @@
      */
     _unmountStage() {
       this._stopLoop();
-      this._stopAccumPoll();
 
       this._particles = [];
       this._motionExtras = {};
@@ -291,7 +286,6 @@
 
       if (!next) {
         this._hideAndResetAnchor();
-        this._stopAccumPoll();
         return;
       }
 
@@ -299,6 +293,7 @@
         this._mountStage();
         this._stageEl.setAttribute('data-ghb-fx-theme', this._themeId);
         this._refreshToneDetection(true);
+        this._refreshConversationAccumulation(true);
         const ready = this._syncStageGeometry(true);
         if (ready) {
           this._syncParticleCount();
@@ -352,7 +347,6 @@
 
       if (!this._pageActive) {
         this._hideAndResetAnchor();
-        this._stopAccumPoll();
         return;
       }
 
@@ -419,7 +413,6 @@
       this._inputEl = element;
       this._inputRect = { ...rect };
       this._cachedStyleSnapshot = styleSnapshot ? { ...styleSnapshot } : null;
-      this._lastAnchorVerifyAt = performance.now();
 
       if (!this._enabled || !this._theme) return;
 
@@ -442,7 +435,11 @@
         }
       }
 
-      this._refreshConversationAccumulation(false);
+      // 仅在输入框新挂载或路由变化时刷新对话微积累，避免打字换行撑高期间重复全页查询
+      const routeKey = `${global.location ? global.location.pathname : ''}${global.location ? global.location.search : ''}`;
+      if (elChanged || routeKey !== this._lastRouteKey) {
+        this._refreshConversationAccumulation(false);
+      }
       this._syncParticleCount();
       this._flushStaticLayers(performance.now() / 1000);
       this._syncLoopState();
@@ -718,29 +715,6 @@
       }
     }
 
-    _startAccumPoll() {
-      if (this._accumPollTimer !== null) return;
-      this._accumPollTimer = setInterval(() => {
-        if (document.visibilityState === 'hidden' || !this._pageActive) return;
-        if (!this._inputEl || !this._inputEl.isConnected) {
-          this._hideAndResetAnchor();
-          return;
-        }
-        this._refreshToneDetection(false);
-        this._refreshConversationAccumulation(false);
-        if (this._stageW >= 80 && (this._cornersDirty || this._topRimDirty || this._rimDirty)) {
-          this._flushStaticLayers(performance.now() / 1000);
-        }
-      }, ACCUM_POLL_INTERVAL_MS);
-    }
-
-    _stopAccumPoll() {
-      if (this._accumPollTimer !== null) {
-        clearInterval(this._accumPollTimer);
-        this._accumPollTimer = null;
-      }
-    }
-
     /**
      * 构造传递给主题渲染函数的统一环境上下文
      */
@@ -825,8 +799,16 @@
         this._stopLoop();
       } else {
         this._lastFrameTs = 0;
+        if (!this._pageActive || !this._enabled || !this._theme) return;
+        if (!this._inputEl || !this._inputEl.isConnected) {
+          this._hideAndResetAnchor();
+          return;
+        }
         this._refreshToneDetection(true);
         this._refreshConversationAccumulation(true);
+        if (this._stageW >= 80 && (this._cornersDirty || this._topRimDirty || this._rimDirty)) {
+          this._flushStaticLayers(performance.now() / 1000);
+        }
         this._syncLoopState();
       }
     }
@@ -860,7 +842,7 @@
     }
 
     /**
-     * 主动画循环（30fps 节流，驱动第 4 层局部微动与第 1 层慢速动态顶边）
+     * 主动画循环（常规 ~30fps、typing 态降频至 ~12fps 并暂停非必要动态内角/顶边重绘，hidden 时彻底休眠）
      * @param {number} timestamp
      */
     _tick(timestamp) {
@@ -877,50 +859,25 @@
         return;
       }
 
-      // 防悬空硬核保底：一旦绑定输入框脱离 DOM，0ms 立即隐藏并重置舞台
+      // 防悬空硬核保底：一旦绑定输入框脱离 DOM，0ms 立即隐藏并重置舞台（零 getBoundingClientRect 轮询）
       if (!this._inputEl || !this._inputEl.isConnected) {
         this._hideAndResetAnchor();
         return;
       }
 
-      if (this._lastFrameTs && timestamp - this._lastFrameTs < FRAME_INTERVAL_MS) {
+      const isTypingQuiet =
+        this._interactionState === 'typing' &&
+        this._burstParticles.length === 0 &&
+        this._burstImpulse <= 0.01;
+      const frameInterval = isTypingQuiet ? TYPING_FRAME_INTERVAL_MS : FRAME_INTERVAL_MS;
+
+      if (this._lastFrameTs && timestamp - this._lastFrameTs < frameInterval) {
         this._rafId = requestAnimationFrame(this._boundLoop);
         return;
       }
 
-      // 低频锚点存活与坐标漂移自检（每 ~480ms 在帧起始纯读时机核对一次，杜绝过渡动画后旧坐标悬空）
-      if (timestamp - this._lastAnchorVerifyAt >= 480) {
-        this._lastAnchorVerifyAt = timestamp;
-        const r = this._inputEl.getBoundingClientRect();
-        const vh = global.innerHeight || 900;
-        if (r.width < 80 || r.height < 36 || r.bottom < 0 || r.top > vh + 40) {
-          this._hideAndResetAnchor();
-          return;
-        }
-        if (
-          !this._inputRect ||
-          Math.abs(r.top - this._inputRect.top) > 1 ||
-          Math.abs(r.left - this._inputRect.left) > 1 ||
-          Math.abs(r.width - this._inputRect.width) > 1 ||
-          Math.abs(r.height - this._inputRect.height) > 1
-        ) {
-          this._inputRect = {
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
-            left: r.left,
-            width: r.width,
-            height: r.height
-          };
-          if (!this._syncStageGeometry(false)) {
-            this._hideAndResetAnchor();
-            return;
-          }
-        }
-      }
-
       const dt = this._lastFrameTs
-        ? Math.min(0.06, Math.max(0.008, (timestamp - this._lastFrameTs) / 1000))
+        ? Math.min(0.09, Math.max(0.008, (timestamp - this._lastFrameTs) / 1000))
         : 0.033;
       this._lastFrameTs = timestamp;
 
@@ -941,21 +898,24 @@
         this._flushStaticLayers(nowSec);
       }
 
-      // 动态内角（如素墨竹影的缓慢微风轻曳与发送轻颤；静态微风降频至 ~15fps 进一步省电）
-      if (
-        this._theme.animatedInnerCorners &&
-        this._cornersCtx &&
-        typeof this._theme.renderInnerCorners === 'function'
-      ) {
-        this._cornerAnimFrameTick = (this._cornerAnimFrameTick + 1) & 1;
-        if (this._burstImpulse > 0.01 || this._cornerAnimFrameTick === 0) {
-          this._theme.renderInnerCorners(this._cornersCtx, env);
+      // typing 安静态暂停非必要的动态内角与动态顶边逐帧重绘（保留当前画面不清空，释放主线程与 GPU）
+      if (!isTypingQuiet) {
+        // 动态内角（如素墨竹影的缓慢微风轻曳与发送轻颤；静态微风降频至 ~15fps 进一步省电）
+        if (
+          this._theme.animatedInnerCorners &&
+          this._cornersCtx &&
+          typeof this._theme.renderInnerCorners === 'function'
+        ) {
+          this._cornerAnimFrameTick = (this._cornerAnimFrameTick + 1) & 1;
+          if (this._burstImpulse > 0.01 || this._cornerAnimFrameTick === 0) {
+            this._theme.renderInnerCorners(this._cornersCtx, env);
+          }
         }
-      }
 
-      // 动态顶边（如春雨微珠凝大、浅夜极光柔纱起伏）
-      if (this._theme.animatedTopRim && this._topRimCtx && typeof this._theme.renderTopRim === 'function') {
-        this._theme.renderTopRim(this._topRimCtx, env);
+        // 动态顶边（如春雨微珠凝大、浅夜极光柔纱起伏）
+        if (this._theme.animatedTopRim && this._topRimCtx && typeof this._theme.renderTopRim === 'function') {
+          this._theme.renderTopRim(this._topRimCtx, env);
+        }
       }
 
       // 第 4 层：局部微动 Canvas（72px 高）

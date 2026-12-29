@@ -18,6 +18,7 @@
     'ghb-bg-mode-image',
     'ghb-bg-mode-floating',
     'ghb-bg-cards',
+    'ghb-card-has-blur',
     'ghb-bg-has-blur',
     'ghb-sidebar-active',
     'ghb-sidebar-mode-solid',
@@ -825,12 +826,13 @@
       const [ur, ug, ub] = Config.hexToRgb(userCardHex, userMixTarget);
 
       const cardBlurCss =
-        bg.cardBlurPx > 0 ? `blur(${bg.cardBlurPx}px) saturate(132%)` : 'none';
+        bg.cardBlurPx > 0 ? `blur(${bg.cardBlurPx}px) saturate(118%)` : 'none';
       const widthPreset = (Config.FLOATING_CARD_WIDTHS || []).find(
         (item) => item.id === bg.cardWidth
       );
       const cardMaxWidthPx = widthPreset ? widthPreset.maxWidthPx : 760;
 
+      root.classList.toggle('ghb-card-has-blur', bg.cardBlurPx > 0);
       root.setAttribute('data-ghb-card-tone', isDarkCard ? 'dark' : 'light');
       root.setAttribute('data-ghb-card-border', bg.cardBorderStyle || 'starlight_corner');
 
@@ -915,6 +917,7 @@
           'ghb-bg-mode-image',
           'ghb-bg-mode-floating',
           'ghb-bg-cards',
+          'ghb-card-has-blur',
           'ghb-bg-has-blur'
         );
         root.removeAttribute('data-ghb-card-tone');
@@ -975,7 +978,12 @@
       }
 
       // 模式 2：本地压缩柔光壁纸（全视口统一模糊 + 护眼遮罩 + 柔和表面底衬，支持异步淡入）
-      root.classList.remove('ghb-bg-mode-solid', 'ghb-bg-mode-floating', 'ghb-bg-cards');
+      root.classList.remove(
+        'ghb-bg-mode-solid',
+        'ghb-bg-mode-floating',
+        'ghb-bg-cards',
+        'ghb-card-has-blur'
+      );
       root.removeAttribute('data-ghb-card-tone');
       root.removeAttribute('data-ghb-card-border');
       root.classList.add('ghb-bg-mode-image');
@@ -1204,6 +1212,7 @@
         'ghb-bg-mode-image',
         'ghb-bg-mode-floating',
         'ghb-bg-cards',
+        'ghb-card-has-blur',
         'ghb-bg-has-blur'
       );
       if (releaseWallpaperMemory) {

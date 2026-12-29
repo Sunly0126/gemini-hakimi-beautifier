@@ -549,8 +549,8 @@
       cardBgColor: '#FAF7F2',
       /** 高清浮卡模式：卡片不透明度（70 ~ 98 %，默认 88%） */
       cardOpacity: 88,
-      /** 高清浮卡模式：卡片毛玻璃模糊度（0 ~ 20 px，默认 6px 兼顾通透度与长对话滚动流畅度） */
-      cardBlurPx: 6,
+      /** 高清浮卡模式：卡片毛玻璃模糊度（0 ~ 20 px，默认 0px 关闭卡片毛玻璃以保障长对话流畅度；调至 >0px 时仅作用于最新 2 轮） */
+      cardBlurPx: 0,
       /** 高清浮卡模式：卡片边框小设计 'starlight_corner' | 'frost_edge' | 'bookmark' | 'glass_pure' */
       cardBorderStyle: 'starlight_corner',
       /** 高清浮卡模式：Gemini 回复卡片最大宽度档位 'compact'(660px) | 'medium'(760px) | 'wide'(880px) */

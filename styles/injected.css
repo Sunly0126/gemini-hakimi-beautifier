@@ -7,8 +7,10 @@
  *    pointer-events: none !important;，Shadow 宿主收缩为 0×0 锚点，绝不拦截鼠标滚轮（wheel）与点击事件。
  * 3. 全面清除高开销的 :not(ancestor *) 与多层嵌套 :has(...) 选择器，采用「精准父级收敛 + 后置轻量规则覆盖恢复」，
  *    大幅降低长对话流式输出与打字期间的 Style Recalculation 耗时。
- * 4. 严禁对超大滚动祖先施加 backdrop-filter；浮卡使用 contain: layout style（不使用 contain: paint，
- *    确保代码块顶栏 position: sticky 吸顶 100% 正常），默认毛玻璃模糊度调轻至 6px 兼顾美感与高帧率滚动。
+ * 4. 严禁对超大滚动祖先施加 backdrop-filter；历史对话轮次容器采用 content-visibility: auto 离屏虚拟化，
+ *    对话卡片默认关闭 backdrop-filter: blur()（保留高质感半透明底色与 1px 细边，仅当用户在面板中将
+ *    「卡片毛玻璃模糊度」调至 > 0px 时对最新 2 轮按需启用），单实例输入框独立保留毛玻璃效果；
+ *    浮卡使用 contain: layout style 且不设 overflow: hidden，确保代码块顶栏 position: sticky 吸顶正常。
  * 5. 非聊天子页面（html[data-ghb-page-mode="non-chat"]）自动隐藏全部装饰层并还原原生深/浅色排版。
  */
 
@@ -54,10 +56,12 @@
   --ghb-border-frost-1: #A5D8FA;
   --ghb-border-frost-2: #E6F5FF;
 
-  /* 高清浮卡模式：悬浮护眼对话卡片变量（默认轻量 6px 毛玻璃兼顾长对话流畅滚动） */
+  /* 高清浮卡模式：悬浮护眼对话卡片变量（默认关闭卡片毛玻璃以消除长对话多图层合成开销；
+   * 卡片毛玻璃滑块 #ghb-card-blur -> --ghb-card-blur 仅在 >0px 时作用于最新 2 轮，
+   * 输入框毛玻璃滑块 #ghb-input-blur -> --ghb-input-blur 独立作用于单实例输入框） */
   --ghb-card-bg: rgba(250, 247, 242, 0.88);
   --ghb-user-card-bg: rgba(239, 242, 244, 0.90);
-  --ghb-card-blur: blur(6px) saturate(120%);
+  --ghb-card-blur: none;
   --ghb-card-max-width: 760px;
   --ghb-card-text: #22262E;
   --ghb-card-text-muted: #596372;
@@ -82,19 +86,14 @@ html[data-ghb-page-mode="non-chat"] #ghb-nav-host {
   display: none !important;
 }
 
-/* CSS Houdini @property：驱动星光流光边框平滑旋转，完全无需 overflow: hidden */
-@property --ghb-border-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-@keyframes ghb-starlight-spin {
-  from {
-    --ghb-border-angle: 0deg;
+/* 纯合成器 opacity 脉冲动画（替代 @property conic-gradient 旋转，彻底消除每帧主线程 Paint） */
+@keyframes ghb-starlight-pulse {
+  0%,
+  100% {
+    opacity: 0.76;
   }
-  to {
-    --ghb-border-angle: 360deg;
+  50% {
+    opacity: 1;
   }
 }
 
@@ -190,7 +189,7 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .g
 }
 
 /* ==========================================================================
-   2. 独立顶层护眼低蓝光暖色滤镜层（严格 pointer-events: none !important）
+   2. 独立顶层护眼低蓝光暖色滤镜层（纯 alpha 叠加替代 mix-blend-mode: multiply，区分明暗主题）
    ========================================================================== */
 
 #ghb-eyecare-layer {
@@ -204,9 +203,15 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-image, .ghb-bg-mode-floating, .g
   pointer-events: none !important;
   contain: strict;
   display: none;
-  mix-blend-mode: multiply;
-  background-color: rgba(255, 198, 126, var(--ghb-eyecare-alpha));
+  background-color: rgba(255, 184, 96, calc(var(--ghb-eyecare-alpha) * 0.72));
   transition: background-color 0.18s ease;
+}
+
+/* 暗色主题/深色背景/深色浮卡：改用更深暖琥珀并大幅压低遮罩系数，避免深色底与代码块发雾发灰 */
+html[data-ghb-page-theme="dark"]:not([data-ghb-card-tone="light"]):not([data-ghb-bg-tone="light"]) #ghb-eyecare-layer,
+html[data-ghb-card-tone="dark"] #ghb-eyecare-layer,
+html:is(.ghb-bg-mode-solid, .ghb-bg-mode-image)[data-ghb-bg-tone="dark"] #ghb-eyecare-layer {
+  background-color: rgba(232, 146, 52, calc(var(--ghb-eyecare-alpha) * 0.28));
 }
 
 html[data-ghb-page-mode="chat"].ghb-eyecare-active #ghb-eyecare-layer {
@@ -611,7 +616,7 @@ html[data-ghb-page-mode="chat"].ghb-input-active:not(.ghb-input-located) :is(cha
   transition: opacity 0.24s ease;
 }
 
-/* ---- 风格 1：starlight（星光流光渐变边框） ---- */
+/* ---- 风格 1：starlight（星光渐变纯合成器脉冲边框；打字态暂停动画保持稳定高亮） ---- */
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card,
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
@@ -621,16 +626,16 @@ html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.
 
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card::before,
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field::before {
-  background: conic-gradient(
-    from var(--ghb-border-angle),
-    var(--ghb-border-c1) 0deg,
-    var(--ghb-border-cmid) 115deg,
-    var(--ghb-border-c2) 225deg,
-    var(--ghb-border-cmid) 310deg,
-    var(--ghb-border-c1) 360deg
+  background: linear-gradient(
+    125deg,
+    var(--ghb-border-c1) 0%,
+    var(--ghb-border-cmid) 34%,
+    var(--ghb-border-c2) 68%,
+    var(--ghb-border-c1) 100%
   ) !important;
-  opacity: 0.88;
-  animation: ghb-starlight-spin 8.4s linear infinite !important;
+  opacity: 0.9;
+  will-change: opacity;
+  animation: ghb-starlight-pulse 4.8s ease-in-out infinite !important;
 }
 
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]),
@@ -640,13 +645,17 @@ html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.
     0 0 calc(var(--ghb-input-glow-spread) * 1.45) rgba(var(--ghb-border-c2-rgb), calc(var(--ghb-input-glow-alpha) * 0.95)) !important;
 }
 
-html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"])::before,
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card:focus-within::before,
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field:focus-within::before {
   opacity: 1;
-  animation-duration: 4.5s !important;
 }
 
-/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光） ---- */
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-starlight .ghb-input-card[data-ghb-ai-state="typing"]::before {
+  animation-play-state: paused !important;
+  opacity: 1 !important;
+}
+
+/* ---- 风格 2：morandi（莫兰迪低饱和柔和呼吸发光；打字态暂停呼吸动画） ---- */
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card,
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi:not(.ghb-input-located) :is(chat-window, mat-sidenav-content) :is(input-area-v2, input-container, bard-input-area) .text-input-field {
   box-shadow:
@@ -665,6 +674,11 @@ html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi:not(.gh
   ) !important;
   will-change: opacity;
   animation: ghb-morandi-breathe 5.2s ease-in-out infinite !important;
+}
+
+html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card[data-ghb-ai-state="typing"]::before {
+  animation-play-state: paused !important;
+  opacity: 0.96 !important;
 }
 
 html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-morandi .ghb-input-card:is(:focus-within, [data-ghb-ai-state="typing"]),
@@ -894,10 +908,28 @@ html[data-ghb-page-mode="chat"].ghb-input-active.ghb-input-style-glass:not(.ghb-
 }
 
 /* ==========================================================================
+   8.5 长对话历史轮次离屏虚拟化（content-visibility: auto）
+   Gemini 实际 DOM 中每轮由同级 div.conversation-container 包裹内部的 user-query 与 model-response；
+   因此将 :not(:nth-last-child(-n+2 of .conversation-container)) 挂在同级轮次容器上（不受末尾 spacer div 干扰），
+   并兼容直接同级挂载于 infinite-scroller 下的兜底结构。最新 2 轮不跳过渲染以保证流式输出零抖动，
+   且不设置 overflow: hidden / auto，保留代码块 .code-block-decoration 吸顶正常。
+   ========================================================================== */
+
+html[data-ghb-page-mode="chat"] infinite-scroller .conversation-container:not(:nth-last-child(-n+2 of .conversation-container)),
+html[data-ghb-page-mode="chat"] infinite-scroller > model-response:not(:nth-last-of-type(-n+2)),
+html[data-ghb-page-mode="chat"] infinite-scroller > user-query:not(:nth-last-of-type(-n+2)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+/* ==========================================================================
    9. 高清浮卡模式（html.ghb-bg-mode-floating / html.ghb-bg-cards）
    性能重构：
    - 彻底移除多层 :not(:has(...)) 与 :not(code-block *):not(pre *) 选择器；
-   - 给卡片补充轻量 contain: layout style（绝不使用 contain: paint 以保护代码块顶栏 sticky 吸顶）；
+   - 卡片默认关闭 backdrop-filter: blur()（依靠高质感半透明底色 + 1px 细边与层次投影），
+     仅当用户在面板调高「卡片毛玻璃模糊度」（>0px -> html.ghb-card-has-blur）时对最新 2 轮按需启用，
+     历史卡片始终关闭毛玻璃以消除长对话 GPU 离屏合成瓶颈；单实例输入框仍由 #ghb-input-blur 独立驱动；
+   - 给卡片补充轻量 contain: layout style（不使用 contain: paint 以保护代码块顶栏 sticky 吸顶）；
    - 移除卡片 width/max-width 几何过渡动画，避免窗口/侧栏变动引发连续重排。
    ========================================================================== */
 
@@ -916,8 +948,7 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-r
   margin-inline: auto !important;
   background-color: var(--ghb-card-bg) !important;
   background-image: none !important;
-  backdrop-filter: var(--ghb-card-blur) !important;
-  -webkit-backdrop-filter: var(--ghb-card-blur) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
   box-shadow: var(--ghb-card-shadow) !important;
   overflow: visible !important;
   contain: layout style;
@@ -933,8 +964,18 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-r
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
 }
 
-html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > *,
-html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > * > * {
+/* 精确约束 model-response 外层与头/尾/思考/操作容器防溢出（替代通配 > * / > * > *） */
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response > :is(
+  response-container,
+  .response-container,
+  .model-response-container
+),
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) model-response :is(
+  .response-container-header,
+  .response-container-footer,
+  model-thoughts,
+  message-actions
+) {
   min-width: 0 !important;
   max-width: 100% !important;
 }
@@ -1011,8 +1052,7 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-qu
   padding: 13px 18px !important;
   background-color: var(--ghb-user-card-bg) !important;
   background-image: none !important;
-  backdrop-filter: var(--ghb-card-blur) !important;
-  -webkit-backdrop-filter: var(--ghb-card-blur) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
   box-shadow: var(--ghb-user-card-shadow) !important;
   overflow: visible !important;
   contain: layout style;
@@ -1025,6 +1065,17 @@ html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-qu
   --gm3-sys-color-on-surface: var(--ghb-card-text) !important;
   --gm3-sys-color-on-surface-variant: var(--ghb-card-text-muted) !important;
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
+}
+
+/* 当且仅当用户主动调高「卡片毛玻璃模糊度」（>0px）时，只为最新 2 轮卡片按需启用毛玻璃，历史轮次恒定零 backdrop-filter */
+html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards).ghb-card-has-blur :is(
+  infinite-scroller .conversation-container:nth-last-child(-n+2 of .conversation-container) model-response,
+  infinite-scroller .conversation-container:nth-last-child(-n+2 of .conversation-container) user-query .user-query-bubble-with-background,
+  infinite-scroller > model-response:nth-last-of-type(-n+2),
+  infinite-scroller > user-query:nth-last-of-type(-n+2) .user-query-bubble-with-background
+) {
+  backdrop-filter: var(--ghb-card-blur) !important;
+  -webkit-backdrop-filter: var(--ghb-card-blur) !important;
 }
 
 html[data-ghb-page-mode="chat"]:is(.ghb-bg-mode-floating, .ghb-bg-cards) user-query :is(.query-text, .query-text-line) {
@@ -1485,16 +1536,7 @@ html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .g
   color: #E6EDF3 !important;
 }
 
-html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
-  code-block pre code,
-  .code-block pre code,
-  message-content pre code,
-  model-response pre code
-) > span:not([class*="hljs-"]) {
-  color: #E6EDF3 !important;
-}
-
-/* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色 */
+/* 显式锁定 Highlight.js（.hljs-*）护眼高对比亮色语法配色（普通无类 span 天然继承父级 code 的 #E6EDF3） */
 html[data-ghb-page-mode="chat"]:is(.ghb-soft-code, :is(.ghb-bg-mode-floating, .ghb-bg-cards)[data-ghb-card-tone="light"]) :is(
   code-block,
   .code-block,

@@ -157,12 +157,54 @@
   const MUTATION_THROTTLE_MS = 180;
   /** 触发坐标同步的最小像素阈值，避免亚像素抖动引起无效重绘 */
   const RECT_EPSILON = 0.5;
-  /** 停止打字后回落 idle 的超时时间（ms） */
-  const TYPING_IDLE_DELAY_MS = 1500;
+  /** 停止打字后回落 idle 的超时时间（ms；适当放宽减少打字思考停顿时的状态与视频切换抖动） */
+  const TYPING_IDLE_DELAY_MS = 3500;
   /** 思考结束触发 delivered 后回落 idle 的超时时间（ms） */
   const DELIVERED_IDLE_DELAY_MS = 3000;
   /** 发送瞬间乐观切入 thinking 后，若未检测到真正生成的自动回落超时（ms） */
   const OPTIMISTIC_THINKING_TTL_MS = 2500;
+  /** 页面模式 DOM 级复检最小冷却间隔（ms，仅在发生外部结构变更或非聊天态复检时触发） */
+  const PAGE_MODE_DOM_COOLDOWN_MS = 1000;
+  /** 首个非空且非零宽字符匹配（用于 TreeWalker 极速短路判定） */
+  const NON_EMPTY_CHAR_RE = /[^\s\u200B\uFEFF]/;
+
+  /** 流式对话正文与内嵌侧栏区域（已定位输入框后，这些容器内部变更绝不影响输入框定位、停止按钮或非聊天专页判定） */
+  const IGNORABLE_STREAMING_CONTAINER_SELECTOR = [
+    'model-response',
+    'user-query',
+    'message-content',
+    'code-block',
+    'model-thoughts',
+    'bard-sidenav',
+    'side-navigation-content'
+  ].join(', ');
+
+  /** 输入框紧邻交互作用域（用于放行停止/发送按钮的 aria-label 状态切换） */
+  const INPUT_SCOPE_SELECTOR = 'input-area-v2, bard-input-area, input-container';
+
+  /** 布局过渡动画结束监听目标（覆盖左侧边栏展开/收起与主内容区平移，打字期零误触发） */
+  const LAYOUT_TRANSITION_TARGET_SELECTOR = [
+    'bard-sidenav',
+    'mat-sidenav',
+    'mat-sidenav-content',
+    'side-navigation-v2',
+    'chat-window',
+    'input-area-v2',
+    'input-container'
+  ].join(', ');
+
+  /** 会影响输入框屏幕坐标的 CSS transition 属性集合 */
+  const LAYOUT_TRANSITION_PROPS = new Set([
+    'width',
+    'margin-left',
+    'margin-right',
+    'padding-left',
+    'padding-right',
+    'transform',
+    'left',
+    'right',
+    'flex-basis'
+  ]);
 
   /**
    * 快速判断节点是否属于扩展自身注入的独立 DOM 容器（仅匹配 ghb- 前缀容器 ID 或 ShadowRoot，
@@ -189,13 +231,17 @@
   }
 
   /**
-   * 快速判断 Mutation 是否仅发生在输入框编辑器内部或无关瞬态浮层（打字、光标、涟漪、Tooltip）
-   * 注意：在尚未定位到输入框（!hasLocatedInput）时，绝不过滤编辑区自身的 childList 挂载变更！
+   * 快速判断 Mutation 是否仅发生在扩展自身、无关瞬态浮层、输入框编辑区或流式对话正文内部
+   * 注意：
+   * 1. 在尚未定位到输入框（!hasLocatedInput）时，绝不过滤编辑区自身的 childList 挂载变更；
+   * 2. 已定位输入框后，跳过对话正文流式输出区域与非输入框区域的 aria-label 噪音，
+   *    同时 100% 放行输入框作用域内的停止/发送按钮变更以及 chat-window 外部结构/显隐变更。
    * @param {MutationRecord} record
    * @param {HTMLElement | null} cachedEditor
+   * @param {HTMLElement | null} cachedInputBox
    * @param {boolean} hasLocatedInput
    */
-  function isIgnorableMutationRecord(record, cachedEditor, hasLocatedInput) {
+  function isIgnorableMutationRecord(record, cachedEditor, cachedInputBox, hasLocatedInput) {
     const target = record.target;
     if (!target) return true;
     if (isGhbOwnNode(target)) return true;
@@ -208,13 +254,27 @@
       return true;
     }
 
-    // 2. 仅在已成功定位输入框后，才跳过输入框富文本编辑器内部文字/换行变更（尺寸撑高由 ResizeObserver 专门负责）
+    // 2. 已成功定位输入框后，收紧高噪区域过滤：
+    //    - 编辑器内部打字/换行由 ResizeObserver 专门负责；
+    //    - 对话流式正文（model-response / user-query / code-block 等）与内嵌侧栏内部变更不影响输入框与停止按钮；
+    //    - aria-label 属性变更仅在输入框交互作用域内放行（精准捕获停止/发送按钮切换）。
     if (hasLocatedInput) {
       if (cachedEditor && cachedEditor.contains(el)) {
         return true;
       }
       if (el.closest && el.closest('rich-textarea, [contenteditable="true"], textarea')) {
         return true;
+      }
+      if (el.closest && el.closest(IGNORABLE_STREAMING_CONTAINER_SELECTOR)) {
+        return true;
+      }
+      if (record.type === 'attributes' && record.attributeName === 'aria-label') {
+        const inInputScope =
+          (cachedInputBox && cachedInputBox.contains(el)) ||
+          Boolean(el.closest && el.closest(INPUT_SCOPE_SELECTOR));
+        if (!inInputScope) {
+          return true;
+        }
       }
     }
 
@@ -241,6 +301,26 @@
     }
 
     return false;
+  }
+
+  /**
+   * 判断一条有效变更是否发生在聊天主区（chat-window / 输入框区域）外部，
+   * 用于按需触发“未变 URL 切入非聊天子视图”的 DOM 级复检。
+   * @param {MutationRecord} record
+   */
+  function mayAffectOuterPageView(record) {
+    if (record.type !== 'childList' && !(record.type === 'attributes' && record.attributeName === 'hidden')) {
+      return false;
+    }
+    const target = record.target;
+    const el = target && (target.nodeType === 1 ? /** @type {Element} */ (target) : target.parentElement);
+    if (!el || !el.closest) return true;
+
+    // chat-window 自身的 hidden 切换或位于 chat-window / 输入区之外的结构变更都可能意味着视图切换
+    if (el.matches && el.matches('chat-window')) {
+      return record.type === 'attributes' && record.attributeName === 'hidden';
+    }
+    return !el.closest('chat-window, input-area-v2, bard-input-area, input-container');
   }
 
   /**
@@ -479,7 +559,12 @@
       this._resizeObserver = null;
       this._observedResizeInput = null;
       this._observedResizeLayout = null;
+      this._observedResizeSidenav = null;
       this._navigationTarget = null;
+
+      // 页面模式 DOM 级复检脏标记与冷却时间（避免常规打字/流式输出时重复全页扫描）
+      this._pageModeDomDirty = true;
+      this._lastPageModeDomScanAt = 0;
 
       // MutationObserver >= 150ms 节流状态
       this._lastMutationRunAt = 0;
@@ -495,6 +580,8 @@
 
       this._boundScheduleResize = () => this._scheduleRefresh('resize', true);
       this._boundRouteChange = () => this._handleRouteChange('navigation');
+      this._boundTransitionEnd = (e) => this._handleTransitionEnd(e);
+      this._boundVisibilityChange = () => this._handleVisibilityChange();
       this._boundFocusIn = (e) => this._handleFocusIn(e);
       this._boundFocusOut = (e) => this._handleFocusOut(e);
       this._boundInputActivity = (e) => this._handleInputActivity(e);
@@ -541,9 +628,23 @@
         }
 
         if (typeof ResizeObserver === 'function' && !this._resizeObserver) {
-          this._resizeObserver = new ResizeObserver(() => {
+          this._resizeObserver = new ResizeObserver((entries) => {
             if (this._pageMode !== 'chat') return;
-            this._scheduleRefresh('element-resize', false);
+            let layoutChanged = false;
+            if (Array.isArray(entries)) {
+              for (let i = 0; i < entries.length; i += 1) {
+                const target = entries[i] && entries[i].target;
+                if (
+                  target === this._observedResizeLayout ||
+                  target === this._observedResizeSidenav
+                ) {
+                  layoutChanged = true;
+                  break;
+                }
+              }
+            }
+            // 侧边栏/主区尺寸变化可能伴随 CSS 过渡动画，补充轻量 settle 复检；输入框换行撑高则单帧直出
+            this._scheduleRefresh(layoutChanged ? 'layout-resize' : 'input-resize', layoutChanged);
           });
         }
 
@@ -559,6 +660,8 @@
       global.addEventListener('resize', this._boundScheduleResize, { passive: true });
       global.addEventListener('popstate', this._boundRouteChange, { passive: true });
       global.addEventListener('hashchange', this._boundRouteChange, { passive: true });
+      document.addEventListener('transitionend', this._boundTransitionEnd, false);
+      document.addEventListener('visibilitychange', this._boundVisibilityChange);
 
       // Chrome Navigation API：0ms 捕获 SPA pushState / replaceState 路由跳转（切换对话、进入图片/风格画廊等）
       const nav = global.navigation;
@@ -614,6 +717,7 @@
         this._resizeObserver = null;
         this._observedResizeInput = null;
         this._observedResizeLayout = null;
+        this._observedResizeSidenav = null;
       }
       if (this._rafId !== null) {
         cancelAnimationFrame(this._rafId);
@@ -632,6 +736,8 @@
       global.removeEventListener('resize', this._boundScheduleResize);
       global.removeEventListener('popstate', this._boundRouteChange);
       global.removeEventListener('hashchange', this._boundRouteChange);
+      document.removeEventListener('transitionend', this._boundTransitionEnd, false);
+      document.removeEventListener('visibilitychange', this._boundVisibilityChange);
       if (this._navigationTarget) {
         this._navigationTarget.removeEventListener('currententrychange', this._boundRouteChange);
         this._navigationTarget.removeEventListener('navigatesuccess', this._boundRouteChange);
@@ -743,20 +849,28 @@
 
     /**
      * 综合 URL 路由与主内容区显式专页容器识别当前页面是否为标准聊天页：
-     * 1. 标准聊天路由（/、/app、/app/<id>、/gem/<id>、/share/<id>，含新对话与空对话初始态）默认保持 'chat'，
-     *    绝不在 SPA 切换重建 DOM 的空窗期反向猜测为 'non-chat' 导致误剥离全局皮肤；
-     * 2. 仅当 URL 命中非聊天黑名单/不在聊天白名单，或主内容区出现明确可见的独立非聊天专页容器
-     *    （如画廊、我的内容、Gems 管理器等）时，才判定为 'non-chat'。
+     * 1. URL 路由判定纯正则零 DOM 开销，始终第一时间执行；
+     * 2. 全页 DOM 专页容器查询（NON_CHAT_VIEW_COMBINED_SELECTOR）仅在 allowDomScan === true 时执行，
+     *    彻底避免常规打字、流式输出、输入框换行或窗口缩放期间反复遍历长对话 DOM 树。
+     * @param {boolean} [allowDomScan]
      * @returns {'chat' | 'non-chat'}
      */
-    _detectPageMode() {
+    _detectPageMode(allowDomScan = true) {
       if (this._detectPageModeByUrlOnly() === 'non-chat') {
+        this._pageModeDomDirty = false;
         return 'non-chat';
       }
 
       if (!document.body) {
         return 'chat';
       }
+
+      if (!allowDomScan) {
+        return this._pageMode;
+      }
+
+      this._lastPageModeDomScanAt = performance.now();
+      this._pageModeDomDirty = false;
 
       // 仅当主内容区明确挂载了独立的图片/风格画廊、Gems 管理器等非聊天专页视图时才退让
       const specialViews = document.querySelectorAll(NON_CHAT_VIEW_COMBINED_SELECTOR);
@@ -852,6 +966,7 @@
       const nextSubPath = normalizeGeminiSubPath();
       this._lastHref = currentHref;
       this._hasNavigated = true;
+      this._pageModeDomDirty = true;
       cachedChatScroller = null;
 
       // 只要子路径发生切换（排除同一新建对话首次发送后 URL 从 /app 原地落地为 /app/<id> 且输入框仍处于底部可见态的情况），立即隐藏旧特效框以防悬空
@@ -900,13 +1015,19 @@
         return;
       }
 
-      // 第一时间逐条过滤，若本批全是输入框打字或扩展自身变更，0 开销直接短路返回
+      // 第一时间逐条过滤，若本批全是输入框打字、流式正文或扩展自身变更，0 开销直接短路返回
       const hasLocatedInput = Boolean(this._inputBoxEl && this._inputBoxEl.isConnected);
       let hasRelevant = false;
       for (let i = 0; i < mutations.length; i += 1) {
-        if (!isIgnorableMutationRecord(mutations[i], this._editorEl, hasLocatedInput)) {
+        const record = mutations[i];
+        if (!isIgnorableMutationRecord(record, this._editorEl, this._inputBoxEl, hasLocatedInput)) {
           hasRelevant = true;
-          break;
+          if (!this._pageModeDomDirty && mayAffectOuterPageView(record)) {
+            this._pageModeDomDirty = true;
+          }
+          if (this._pageModeDomDirty) {
+            break;
+          }
         }
       }
       if (!hasRelevant) return;
@@ -1101,9 +1222,32 @@
     }
 
     /**
+     * 捕获左侧边栏展开/收起与主内容区平移的 CSS 过渡结束事件，精准校准舞台与桌宠最终坐标
+     * @param {TransitionEvent} event
+     */
+    _handleTransitionEnd(event) {
+      if (this._pageMode !== 'chat' || !this._inputBoxEl || !this._inputBoxEl.isConnected) return;
+      if (!event || !LAYOUT_TRANSITION_PROPS.has(event.propertyName)) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (!target.matches(LAYOUT_TRANSITION_TARGET_SELECTOR)) return;
+      this._scheduleRefresh('layout-transition', false);
+    }
+
+    /**
+     * 标签页切回前台时复核一次输入框锚点，防止后台期间发生窗口或侧栏变动引起偏移
+     */
+    _handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') return;
+      if (this._pageMode !== 'chat') return;
+      this._scheduleRefresh('visibility', false);
+    }
+
+    /**
      * 同步 ResizeObserver 观察目标：
      * 1. 观察输入框外容器自身（捕获多行输入换行撑高、附件栏展开）；
-     * 2. 观察外层主内容容器 mat-sidenav-content / main（捕获侧边栏开关、顶栏变化引发的输入框平移，打字时零触发）。
+     * 2. 观察外层主内容容器 mat-sidenav-content / main / chat-window（捕获主内容区宽度变动）；
+     * 3. 观察左侧边栏 bard-sidenav / mat-sidenav（捕获侧栏展开/收起引发的水平位移，打字期零触发）。
      * @param {HTMLElement | null} inputEl
      */
     _syncResizeTargets(inputEl) {
@@ -1142,6 +1286,59 @@
         }
         this._observedResizeLayout = nextLayoutHost;
       }
+
+      let nextSidenav = this._observedResizeSidenav;
+      if (!inputEl) {
+        nextSidenav = null;
+      } else if (!nextSidenav || !nextSidenav.isConnected) {
+        nextSidenav = /** @type {HTMLElement | null} */ (
+          document.querySelector('bard-sidenav, bard-sidenav-container > mat-sidenav')
+        );
+      }
+
+      if (nextSidenav !== this._observedResizeSidenav) {
+        if (this._observedResizeSidenav) {
+          try {
+            this._resizeObserver.unobserve(this._observedResizeSidenav);
+          } catch (_err) {
+            // 忽略异常
+          }
+        }
+        if (nextSidenav) {
+          this._resizeObserver.observe(nextSidenav);
+        }
+        this._observedResizeSidenav = nextSidenav;
+      }
+    }
+
+    /**
+     * 判断本次 rAF 刷新是否需要执行全页非聊天专页容器扫描（收紧时机，避免流式/打字期全页遍历）
+     * @param {string} reason
+     */
+    _shouldScanPageModeDom(reason) {
+      if (reason === 'init' || reason === 'enter-chat' || reason.startsWith('route:')) {
+        return true;
+      }
+      if (
+        reason === 'input-resize' ||
+        reason === 'layout-resize' ||
+        reason === 'resize' ||
+        reason === 'layout-transition' ||
+        reason === 'optimistic-expire'
+      ) {
+        return false;
+      }
+      const now = performance.now();
+      if (!this._inputBoxEl || !this._inputBoxEl.isConnected) {
+        return true;
+      }
+      if (this._pageMode === 'non-chat') {
+        return this._pageModeDomDirty || now - this._lastPageModeDomScanAt >= PAGE_MODE_DOM_COOLDOWN_MS;
+      }
+      if (this._pageModeDomDirty && now - this._lastPageModeDomScanAt >= PAGE_MODE_DOM_COOLDOWN_MS) {
+        return true;
+      }
+      return false;
     }
 
     /**
@@ -1150,7 +1347,8 @@
      */
     _refreshInRaf(reason) {
       // ---------- Phase 1: 纯读取阶段（绝不修改任何 DOM 属性或类名） ----------
-      const detectedMode = this._detectPageMode();
+      const didScanDomMode = this._shouldScanPageModeDom(reason);
+      const detectedMode = this._detectPageMode(didScanDomMode);
       if (detectedMode !== this._pageMode) {
         this._updatePageMode(detectedMode);
         if (detectedMode === 'non-chat') {
@@ -1191,6 +1389,17 @@
           element = null;
           editor = null;
           snap = null;
+        }
+      }
+
+      // 兜底复核：若输入框刚消失/隐藏且本帧尚未做 DOM 级页面模式扫描，立即补扫一次以防未变 URL 切入非聊天子视图
+      if (!element && !didScanDomMode) {
+        const fallbackMode = this._detectPageMode(true);
+        if (fallbackMode !== this._pageMode) {
+          this._updatePageMode(fallbackMode);
+          if (fallbackMode === 'non-chat') {
+            return;
+          }
         }
       }
 
@@ -1328,17 +1537,22 @@
     }
 
     /**
-     * 判断当前输入框是否存在非空文本或已附加图片/文件
+     * 判断当前输入框是否存在非空文本或已附加图片/文件（TreeWalker 首个非空字符短路，避免长粘贴整树 textContent 拼接）
      */
     _hasNonEmptyInput() {
       if (this._editorEl && this._editorEl.isConnected) {
         if (this._editorEl.tagName === 'TEXTAREA') {
-          if (String(this._editorEl.value || '').trim().length > 0) return true;
+          if (NON_EMPTY_CHAR_RE.test(String(this._editorEl.value || ''))) return true;
         } else {
-          const text = String(this._editorEl.textContent || '')
-            .replace(/\u200B/g, '')
-            .trim();
-          if (text.length > 0) return true;
+          const walker = document.createTreeWalker(this._editorEl, NodeFilter.SHOW_TEXT);
+          let textNode = walker.nextNode();
+          while (textNode) {
+            const chunk = textNode.nodeValue;
+            if (chunk && NON_EMPTY_CHAR_RE.test(chunk)) {
+              return true;
+            }
+            textNode = walker.nextNode();
+          }
         }
       }
       if (this._inputBoxEl && this._inputBoxEl.isConnected) {
@@ -1447,7 +1661,7 @@
     }
 
     /**
-     * 触发 typing 状态并在停止输入 1.5 秒后自动回落 idle
+     * 触发 typing 状态并在停止输入 3.5 秒后自动回落 idle
      */
     _triggerTyping() {
       if (this._state === 'thinking') return;

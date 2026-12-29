@@ -44,6 +44,7 @@
     'ghb-bg-mode-image': true,
     'ghb-bg-mode-floating': true,
     'ghb-bg-cards': true,
+    'ghb-card-has-blur': true,
     'ghb-bg-has-blur': true,
     'ghb-sidebar-active': true,
     'ghb-sidebar-mode-solid': true,

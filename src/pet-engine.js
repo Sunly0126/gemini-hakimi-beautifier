@@ -1663,8 +1663,11 @@
 
       this._slotCleanups[nextIdx] = cleanupReady;
 
-      // 若后台槽位恰好已经缓存同一动作且具备可渲染首帧，归零即刻秒切
-      if (standbyVideo.dataset.action === anim.id && standbyVideo.readyState >= 2) {
+      const currentStandbySrc = standbyVideo.getAttribute('src') || '';
+      const isSameSource = currentStandbySrc === srcUrl && standbyVideo.dataset.action === anim.id;
+
+      // 若后台槽位恰好已经缓存同一源动作且具备可渲染首帧，归零即刻秒切，绝不重复调用 .load()
+      if (isSameSource && !standbyVideo.error && standbyVideo.readyState >= 2) {
         try {
           standbyVideo.currentTime = 0;
         } catch (_err) {
@@ -1679,9 +1682,21 @@
       standbyVideo.addEventListener('playing', handleReady, { once: true });
       standbyVideo.addEventListener('error', handleError, { once: true });
 
+      // 若后台槽位已在加载同一源且未报错，直接复用进行中的加载，避免重复赋值 src 与 .load()
+      if (isSameSource && !standbyVideo.error && standbyVideo.networkState === 2) {
+        if (standbyVideo.readyState >= 2) {
+          swapNow();
+        }
+        return;
+      }
+
       standbyVideo.dataset.action = anim.id;
-      standbyVideo.src = srcUrl;
-      standbyVideo.load();
+      if (currentStandbySrc !== srcUrl) {
+        // 切换新 src 本身即按 HTMLMediaElement 规范自动发起加载，避免多余二次 .load()
+        standbyVideo.src = srcUrl;
+      } else if (standbyVideo.error || standbyVideo.networkState === 0 || standbyVideo.readyState < 2) {
+        standbyVideo.load();
+      }
       // 内存 Blob 偶发同步就绪时立即触发切换
       if (standbyVideo.readyState >= 2) {
         swapNow();

@@ -25,10 +25,28 @@
   const HOVER_COLLAPSE_DELAY_MS = 260;
   const SCROLL_PROTECT_MS = 420;
   const SCROLL_THROTTLE_MS = 160;
-  const JUMP_LOCK_MS = 750;
+  const JUMP_LOCK_MS = 500;
+  const JUMP_ALIGN_TOLERANCE_PX = 16;
+  const JUMP_CALIBRATE_MAX_RETRIES = 5;
+  const JUMP_CALIBRATE_MAX_MS = 450;
+  const JUMP_STABLE_FRAMES_REQUIRED = 2;
+  const JUMP_INSTANT_SPAN_SCREENS = 2;
+  const JUMP_SMOOTH_SETTLE_MAX_MS = 260;
   const JUMP_FLASH_MS = 1200;
   const CLEAR_CONFIRM_TTL_MS = 3000;
   const MAX_RAIL_DOTS = 24;
+
+  /** 手动键盘滚动中断校准的按键集合 */
+  const SCROLL_INTERRUPT_KEYS = new Set([
+    'ArrowUp',
+    'ArrowDown',
+    'PageUp',
+    'PageDown',
+    'Home',
+    'End',
+    ' ',
+    'Spacebar'
+  ]);
 
   /** 稳定语义的用户提问节点选择器（按优先级降序，不依赖易变混淆类名） */
   const USER_QUERY_PRIMARY_SELECTOR = 'user-query';
@@ -1038,7 +1056,7 @@
       this._shadow = null;
       this._els = {};
 
-      /** @type {Array<{ element: HTMLElement, targetEl: HTMLElement, summary: string }>} */
+      /** @type {Array<{ element: HTMLElement, targetEl: HTMLElement, containerEl: HTMLElement | null, summary: string }>} */
       this._items = [];
       /** @type {WeakMap<HTMLElement, { sig: string, summary: string }>} */
       this._summaryCache = new WeakMap();
@@ -1048,6 +1066,9 @@
       this._isHovering = false;
       this._lastInternalScrollAt = 0;
       this._jumpLockUntil = 0;
+      this._jumpToken = 0;
+      this._jumpSession = null;
+      this._jumpVerifyTimer = null;
       this._lastHref = '';
 
       // 自定义命名状态（按 conversationId 独立持久化；新建未落库对话走内存草稿并在生成 ID 后同步挂载）
@@ -1188,6 +1209,7 @@
       this._collapseTimer = null;
       this._clearConfirmTimer = null;
 
+      this._cancelJumpCalibration(true);
       this._cancelEditing(true);
       this._setExpanded(false, true);
 
@@ -1234,6 +1256,7 @@
       const idChanged = this._syncConversationIdentity();
       // null -> 正式 ID 属于同一次新建对话的 URL 落地，不清空目录
       if (idChanged && prevId) {
+        this._cancelJumpCalibration(true);
         this._items = [];
         this._activeIndex = -1;
         this._disconnectTracking();
@@ -1252,6 +1275,7 @@
     _handleVisibilityChange() {
       if (!this._initialized) return;
       if (document.hidden) {
+        this._cancelJumpCalibration(true);
         clearTimeout(this._scanDebounceTimer);
         this._scanDebounceTimer = null;
         if (this._mutationObserver) {
@@ -1277,6 +1301,7 @@
       this._pageActive = next;
 
       if (!next) {
+        this._cancelJumpCalibration(true);
         clearTimeout(this._scanDebounceTimer);
         this._scanDebounceTimer = null;
         this._cancelEditing(true);
@@ -2299,6 +2324,7 @@
         return {
           element: el,
           targetEl: resolveHighlightTarget(el),
+          containerEl: /** @type {HTMLElement | null} */ (el.closest('.conversation-container')),
           summary
         };
       });
@@ -2312,6 +2338,7 @@
       this._items = nextItems;
 
       if (this._items.length < MIN_TURNS_TO_SHOW) {
+        this._cancelJumpCalibration(true);
         this._activeIndex = -1;
         this._setExpanded(false, true);
         this._disconnectTracking();
@@ -2322,7 +2349,11 @@
       this._renderListAndRail();
       this._updateVisibility();
       this._setupTracking();
-      this._updateActiveIndex(true);
+      if (this._isJumpLocked() && this._activeIndex >= 0 && this._activeIndex < this._items.length) {
+        this._applyActiveIndex(this._activeIndex, true);
+      } else {
+        this._updateActiveIndex(true);
+      }
     }
 
     /**
@@ -2448,7 +2479,11 @@
           );
 
           for (let i = 0; i < this._items.length; i += 1) {
-            this._intersectionObserver.observe(this._items[i].element);
+            const observeTarget =
+              this._items[i].containerEl && this._items[i].containerEl.isConnected
+                ? this._items[i].containerEl
+                : this._items[i].element;
+            this._intersectionObserver.observe(observeTarget);
           }
         } catch (_err) {
           this._intersectionObserver = null;
@@ -2481,15 +2516,23 @@
     }
 
     /**
+     * 判断当前是否处于跳转校准或高亮锁定保护期
+     */
+    _isJumpLocked() {
+      return Boolean(this._jumpSession) || performance.now() < this._jumpLockUntil;
+    }
+
+    /**
      * >= 160ms 节流 + requestAnimationFrame 合并调度高亮测量，确保滚动期先批量读再批量写
      */
     _onScrollThrottled() {
-      if (performance.now() < this._jumpLockUntil) return;
+      if (this._isJumpLocked()) return;
 
       const scheduleInRaf = () => {
         if (this._scrollRafId !== null) return;
         this._scrollRafId = requestAnimationFrame(() => {
           this._scrollRafId = null;
+          if (this._isJumpLocked()) return;
           this._updateActiveIndex(false);
         });
       };
@@ -2514,7 +2557,97 @@
     }
 
     /**
-     * 计算并更新当前视口所在的提问索引（在 rAF 中先一次性批量读取全部 rect，再执行高亮 DOM 写入）
+     * 读取滚动容器或窗口的统一视口与滚动边界快照
+     * @param {HTMLElement | null} scroller
+     */
+    _getScrollViewport(scroller) {
+      if (scroller && scroller.isConnected) {
+        const rect = scroller.getBoundingClientRect();
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height || global.innerHeight || 800,
+          scrollTop: scroller.scrollTop,
+          maxScrollTop: Math.max(0, scroller.scrollHeight - scroller.clientHeight),
+          isWindow: false
+        };
+      }
+      const docEl = document.scrollingElement || document.documentElement;
+      const vh = global.innerHeight || 800;
+      const scrollTop = docEl ? docEl.scrollTop : global.scrollY || 0;
+      const maxScrollTop = docEl ? Math.max(0, docEl.scrollHeight - vh) : 0;
+      return {
+        top: 0,
+        bottom: vh,
+        height: vh,
+        scrollTop,
+        maxScrollTop,
+        isWindow: true
+      };
+    }
+
+    /**
+     * 计算目标提问距离滚动视口顶部的理想视觉留白（避开顶栏同时露出紧随其后的回复正文）
+     * @param {number} viewHeight
+     */
+    _getDesiredTopOffset(viewHeight) {
+      return Math.min(88, Math.max(48, Math.round(viewHeight * 0.12)));
+    }
+
+    /**
+     * 获取轮次元素的有效几何矩形：
+     * 当历史轮次处于 content-visibility: auto 离屏跳过态时，内部 user-query 可能返回 0×0 退化矩形，
+     * 此时自动回退读取外层 .conversation-container 的占位矩形，彻底避免 0 坐标误判。
+     * @param {{ element: HTMLElement, containerEl?: HTMLElement | null }} item
+     */
+    _getMeasureRect(item) {
+      if (!item || !item.element || !item.element.isConnected) return null;
+      const qRect = item.element.getBoundingClientRect();
+      if (qRect.width > 0 || qRect.height > 0) {
+        return { rect: qRect, isFallbackContainer: false };
+      }
+
+      const containerEl =
+        item.containerEl && item.containerEl.isConnected
+          ? item.containerEl
+          : /** @type {HTMLElement | null} */ (item.element.closest('.conversation-container'));
+      if (containerEl) {
+        item.containerEl = containerEl;
+        const cRect = containerEl.getBoundingClientRect();
+        if (cRect.width > 0 || cRect.height > 0) {
+          return { rect: cRect, isFallbackContainer: true };
+        }
+      }
+      return null;
+    }
+
+    /**
+     * 统一设置滚动容器或窗口的纵向滚动位置
+     * @param {HTMLElement | null} scroller
+     * @param {number} targetTop
+     * @param {'instant' | 'smooth'} behavior
+     */
+    _applyScrollTop(scroller, targetTop, behavior) {
+      const safeTop = Math.max(0, targetTop);
+      if (scroller && scroller.isConnected) {
+        if (behavior === 'instant') {
+          scroller.scrollTop = safeTop;
+        } else {
+          scroller.scrollTo({ top: safeTop, behavior: 'smooth' });
+        }
+        return;
+      }
+      if (behavior === 'instant') {
+        global.scrollTo(0, safeTop);
+      } else {
+        global.scrollTo({ top: safeTop, behavior: 'smooth' });
+      }
+    }
+
+    /**
+     * 计算并更新当前视口所在的提问索引（在 rAF 中先一次性批量读取全部 rect，再执行高亮 DOM 写入）：
+     * 1. 兼容 content-visibility: auto 离屏折叠态：忽略 0×0 退化子节点矩形，优先使用轮次容器 .conversation-container；
+     * 2. 兼容超长单条回复占满整屏：即使视口内无任何 user-query，参考线仍精准命中当前轮次的 .conversation-container，不跳回错误序号。
      * @param {boolean} forceSync
      */
     _updateActiveIndex(forceSync) {
@@ -2522,51 +2655,90 @@
       if (total === 0) return;
 
       // Phase 1: 批量只读测量
-      const scroller = this._observedScrollEl && this._observedScrollEl.isConnected
-        ? this._observedScrollEl
-        : null;
-      const viewRect = scroller
-        ? scroller.getBoundingClientRect()
-        : { top: 0, bottom: global.innerHeight || 800, height: global.innerHeight || 800 };
+      const scroller =
+        this._observedScrollEl && this._observedScrollEl.isConnected
+          ? this._observedScrollEl
+          : null;
+      const viewRect = this._getScrollViewport(scroller);
 
-      const itemRects = new Array(total);
+      const queryRects = new Array(total);
+      const containerRects = new Array(total);
       for (let i = 0; i < total; i += 1) {
-        const el = this._items[i].element;
-        itemRects[i] = el && el.isConnected ? el.getBoundingClientRect() : null;
+        const item = this._items[i];
+        const el = item.element;
+        if (el && el.isConnected) {
+          const qr = el.getBoundingClientRect();
+          queryRects[i] = qr.width > 0 || qr.height > 0 ? qr : null;
+
+          let containerEl = item.containerEl;
+          if (!containerEl || !containerEl.isConnected) {
+            containerEl = /** @type {HTMLElement | null} */ (el.closest('.conversation-container'));
+            item.containerEl = containerEl;
+          }
+          if (containerEl) {
+            const cr = containerEl.getBoundingClientRect();
+            containerRects[i] = cr.width > 0 || cr.height > 0 ? cr : null;
+          } else {
+            containerRects[i] = null;
+          }
+        } else {
+          queryRects[i] = null;
+          containerRects[i] = null;
+        }
       }
 
-      // Phase 2: 纯计算确定当前激活索引
-      const anchorY = viewRect.top + viewRect.height * 0.35;
-      let bestVisibleIdx = -1;
-      let bestVisibleDist = Infinity;
+      // Phase 2: 纯计算确定当前激活索引（参考线置于视口中上部黄金阅读区）
+      const anchorY = viewRect.top + Math.min(viewRect.height * 0.3, 240);
+      let containingTurnIdx = -1;
+      let bestVisibleQueryIdx = -1;
+      let bestVisibleQueryDist = Infinity;
       let lastAboveIdx = -1;
+      let firstValidIdx = -1;
 
       for (let i = 0; i < total; i += 1) {
-        const rect = itemRects[i];
-        if (!rect) continue;
+        const qRect = queryRects[i];
+        const cRect = containerRects[i];
+        const effRect = cRect || qRect;
+        if (!effRect) continue;
 
-        if (rect.top <= anchorY) {
+        if (firstValidIdx < 0) {
+          firstValidIdx = i;
+        }
+
+        // 优先匹配整轮容器（含 user-query + model-response）直接覆盖参考线的轮次（解决超长回复占满整屏）
+        if (cRect && cRect.top <= anchorY && cRect.bottom >= anchorY) {
+          containingTurnIdx = i;
+        }
+
+        if (effRect.top <= anchorY) {
           lastAboveIdx = i;
         }
 
-        const isVisible = rect.bottom >= viewRect.top + 8 && rect.top <= viewRect.bottom - 8;
-        if (isVisible) {
-          const midY = rect.top + Math.min(rect.height, 120) * 0.5;
-          const dist = Math.abs(midY - anchorY);
-          if (dist < bestVisibleDist) {
-            bestVisibleDist = dist;
-            bestVisibleIdx = i;
+        if (qRect) {
+          const isVisible = qRect.bottom >= viewRect.top + 8 && qRect.top <= viewRect.bottom - 8;
+          if (isVisible) {
+            const midY = qRect.top + Math.min(qRect.height, 120) * 0.5;
+            const dist = Math.abs(midY - anchorY);
+            if (dist < bestVisibleQueryDist) {
+              bestVisibleQueryDist = dist;
+              bestVisibleQueryIdx = i;
+            }
           }
         }
       }
 
-      let nextIdx = 0;
-      if (lastAboveIdx >= 0) {
-        nextIdx = bestVisibleIdx >= 0 && bestVisibleDist < viewRect.height * 0.28
-          ? bestVisibleIdx
-          : lastAboveIdx;
-      } else if (bestVisibleIdx >= 0) {
-        nextIdx = bestVisibleIdx;
+      let nextIdx = this._activeIndex >= 0 && this._activeIndex < total ? this._activeIndex : 0;
+      if (containingTurnIdx >= 0) {
+        nextIdx = containingTurnIdx;
+      } else if (lastAboveIdx >= 0) {
+        nextIdx =
+          bestVisibleQueryIdx >= 0 && bestVisibleQueryDist < viewRect.height * 0.25
+            ? bestVisibleQueryIdx
+            : lastAboveIdx;
+      } else if (bestVisibleQueryIdx >= 0) {
+        nextIdx = bestVisibleQueryIdx;
+      } else if (firstValidIdx >= 0) {
+        nextIdx = firstValidIdx;
       }
 
       // Phase 3: 批量 DOM 写入
@@ -2637,7 +2809,40 @@
     }
 
     /**
-     * 一键平滑跳转到指定提问，并叠加 1.2s 柔和淡光边框闪动提示
+     * 取消正在进行的跳转校准会话并解绑用户滚动中断监听
+     * @param {boolean} [releaseLock]
+     */
+    _cancelJumpCalibration(releaseLock = false) {
+      this._jumpToken += 1;
+      const session = this._jumpSession;
+      if (session) {
+        if (session.rafId !== null) {
+          cancelAnimationFrame(session.rafId);
+        }
+        if (session.timerId !== null) {
+          clearTimeout(session.timerId);
+        }
+        if (typeof session.unbindInterrupt === 'function') {
+          session.unbindInterrupt();
+        }
+        this._jumpSession = null;
+      }
+      if (this._jumpVerifyTimer !== null) {
+        clearTimeout(this._jumpVerifyTimer);
+        this._jumpVerifyTimer = null;
+      }
+      if (releaseLock) {
+        this._jumpLockUntil = 0;
+      }
+    }
+
+    /**
+     * 收敛式两段校准跳转（完美兼容历史轮次 content-visibility: auto 展开后的真实高度变化）：
+     * 1. 立即锁定高亮至目标索引并施加跳转锁，防止展开过程被 scroll 事件误刷计数；
+     * 2. 跨距大于 2 屏或目标尚处折叠态时直接 instant 滚入视口触发周边真实高度展开（短跨距保持 smooth）；
+     * 3. 通过 rAF + 短定时最多 5 次、总时长上限 450ms 持续核对目标相对滚动容器顶部偏移，
+     *    偏差 > 16px 立即 instant 补齐，连续 2 帧偏差 <= 16px 稳定后才触发 _triggerJumpFlash；
+     * 4. 校准期间若检测到用户手动滚轮/触摸/键盘滚动，立即中止校准释放锁，绝不抢滚动条。
      * @param {number} idx
      */
     _jumpToIndex(idx) {
@@ -2647,16 +2852,235 @@
         return;
       }
 
-      this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
+      this._cancelJumpCalibration(true);
+
+      const startTime = performance.now();
+      this._jumpLockUntil = startTime + JUMP_LOCK_MS;
       this._applyActiveIndex(idx, true);
 
-      try {
-        item.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } catch (_err) {
-        item.element.scrollIntoView();
+      const scroller =
+        this._observedScrollEl && this._observedScrollEl.isConnected
+          ? this._observedScrollEl
+          : this._findScrollContainer();
+      if (scroller && scroller !== this._observedScrollEl) {
+        this._observedScrollEl = scroller;
       }
 
-      this._triggerJumpFlash(item.targetEl && item.targetEl.isConnected ? item.targetEl : item.element);
+      const initVp = this._getScrollViewport(scroller);
+      const initDesiredTop = initVp.top + this._getDesiredTopOffset(initVp.height);
+      const initMeasured = this._getMeasureRect(item);
+
+      let useInstantFirst = true;
+      if (initMeasured) {
+        const initialDelta = initMeasured.rect.top - initDesiredTop;
+        const clampedTop = Math.min(
+          initVp.maxScrollTop,
+          Math.max(0, initVp.scrollTop + initialDelta)
+        );
+        useInstantFirst =
+          initMeasured.isFallbackContainer ||
+          Math.abs(initialDelta) > initVp.height * JUMP_INSTANT_SPAN_SCREENS;
+        this._applyScrollTop(scroller, clampedTop, useInstantFirst ? 'instant' : 'smooth');
+      } else {
+        try {
+          item.element.scrollIntoView({ behavior: 'instant', block: 'start' });
+        } catch (_err) {
+          item.element.scrollIntoView();
+        }
+      }
+
+      const token = ++this._jumpToken;
+      const session = {
+        token,
+        targetIdx: idx,
+        rafId: null,
+        timerId: null,
+        retries: 0,
+        stableFrames: 0,
+        waitingSmooth: !useInstantFirst,
+        prevScrollTop: initVp.scrollTop,
+        unbindInterrupt: null
+      };
+
+      const onUserScrollInterrupt = (event) => {
+        if (token !== this._jumpToken) return;
+        // 放行用户在目录卡片列表内部自身滚动，仅主页面手动滚动才中止校准
+        if (this._host && event && event.target === this._host) return;
+        this._cancelJumpCalibration(true);
+      };
+
+      const onUserKeyInterrupt = (event) => {
+        if (token !== this._jumpToken) return;
+        if (!event || !SCROLL_INTERRUPT_KEYS.has(event.key)) return;
+        if (this._host && event.target === this._host) return;
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA')
+        ) {
+          return;
+        }
+        this._cancelJumpCalibration(true);
+      };
+
+      document.addEventListener('wheel', onUserScrollInterrupt, { passive: true, capture: true });
+      document.addEventListener('touchstart', onUserScrollInterrupt, { passive: true, capture: true });
+      document.addEventListener('touchmove', onUserScrollInterrupt, { passive: true, capture: true });
+      document.addEventListener('keydown', onUserKeyInterrupt, { passive: true, capture: true });
+
+      session.unbindInterrupt = () => {
+        document.removeEventListener('wheel', onUserScrollInterrupt, { capture: true });
+        document.removeEventListener('touchstart', onUserScrollInterrupt, { capture: true });
+        document.removeEventListener('touchmove', onUserScrollInterrupt, { capture: true });
+        document.removeEventListener('keydown', onUserKeyInterrupt, { capture: true });
+      };
+
+      this._jumpSession = session;
+
+      const finishCalibration = () => {
+        if (token !== this._jumpToken) return;
+
+        if (session.rafId !== null) {
+          cancelAnimationFrame(session.rafId);
+          session.rafId = null;
+        }
+        if (session.timerId !== null) {
+          clearTimeout(session.timerId);
+          session.timerId = null;
+        }
+        if (typeof session.unbindInterrupt === 'function') {
+          session.unbindInterrupt();
+          session.unbindInterrupt = null;
+        }
+        this._jumpSession = null;
+
+        const liveItem = this._items[idx];
+        const flashEl =
+          liveItem && liveItem.targetEl && liveItem.targetEl.isConnected
+            ? liveItem.targetEl
+            : liveItem && liveItem.element && liveItem.element.isConnected
+              ? liveItem.element
+              : null;
+        if (flashEl) {
+          this._triggerJumpFlash(flashEl);
+        }
+
+        // 保留短暂尾帧锁防滞后 scroll 抖动，随后核对一次确保高亮行与右上角计数与视口目标完全一致
+        const lockUntil = Math.max(startTime + JUMP_LOCK_MS, performance.now() + 100);
+        this._jumpLockUntil = lockUntil;
+        const verifyDelay = Math.max(60, Math.round(lockUntil - performance.now()) + 16);
+
+        clearTimeout(this._jumpVerifyTimer);
+        this._jumpVerifyTimer = setTimeout(() => {
+          this._jumpVerifyTimer = null;
+          if (token !== this._jumpToken) return;
+          this._jumpLockUntil = 0;
+          const checkItem = this._items[idx];
+          if (!checkItem || !checkItem.element || !checkItem.element.isConnected) {
+            this._updateActiveIndex(true);
+            return;
+          }
+          const vp = this._getScrollViewport(scroller);
+          const checkMeasured = this._getMeasureRect(checkItem);
+          const isTargetInView =
+            checkMeasured &&
+            checkMeasured.rect.bottom >= vp.top + 8 &&
+            checkMeasured.rect.top <= vp.bottom - 8;
+          if (isTargetInView) {
+            this._applyActiveIndex(idx, true);
+          } else {
+            this._updateActiveIndex(true);
+          }
+        }, verifyDelay);
+      };
+
+      const scheduleNextCheck = (delayMs) => {
+        if (token !== this._jumpToken) return;
+        if (delayMs > 0) {
+          session.timerId = setTimeout(() => {
+            session.timerId = null;
+            if (token !== this._jumpToken) return;
+            session.rafId = requestAnimationFrame(step);
+          }, delayMs);
+        } else {
+          session.rafId = requestAnimationFrame(step);
+        }
+      };
+
+      const step = () => {
+        session.rafId = null;
+        if (token !== this._jumpToken) return;
+        if (document.hidden || !item.element || !item.element.isConnected) {
+          this._cancelJumpCalibration(true);
+          return;
+        }
+
+        const now = performance.now();
+        const elapsed = now - startTime;
+        const curVp = this._getScrollViewport(scroller);
+        const curDesiredTop = curVp.top + this._getDesiredTopOffset(curVp.height);
+        const curMeasured = this._getMeasureRect(item);
+
+        // 短跨距平滑滚动阶段：等待原生 smooth 动画自然停稳（最长 260ms），不提前打断
+        if (session.waitingSmooth) {
+          const moved = Math.abs(curVp.scrollTop - session.prevScrollTop);
+          session.prevScrollTop = curVp.scrollTop;
+          if (moved > 0.5 && elapsed < JUMP_SMOOTH_SETTLE_MAX_MS) {
+            scheduleNextCheck(0);
+            return;
+          }
+          session.waitingSmooth = false;
+        }
+
+        if (!curMeasured) {
+          finishCalibration();
+          return;
+        }
+
+        const rawDelta = curMeasured.rect.top - curDesiredTop;
+        const clampedNextTop = Math.min(
+          curVp.maxScrollTop,
+          Math.max(0, curVp.scrollTop + rawDelta)
+        );
+        const effectiveDelta = clampedNextTop - curVp.scrollTop;
+
+        const needsCorrection =
+          curMeasured.isFallbackContainer ||
+          Math.abs(effectiveDelta) > JUMP_ALIGN_TOLERANCE_PX;
+
+        if (!needsCorrection) {
+          session.stableFrames += 1;
+          if (session.stableFrames >= JUMP_STABLE_FRAMES_REQUIRED) {
+            finishCalibration();
+            return;
+          }
+          scheduleNextCheck(0);
+          return;
+        }
+
+        // 仍有偏差或目标尚在折叠占位态：在次数与时长上限内用 instant 补齐差值
+        if (session.retries < JUMP_CALIBRATE_MAX_RETRIES && elapsed < JUMP_CALIBRATE_MAX_MS) {
+          session.retries += 1;
+          session.stableFrames = 0;
+          if (Math.abs(effectiveDelta) > 0.5) {
+            this._applyScrollTop(scroller, clampedNextTop, 'instant');
+          }
+          this._jumpLockUntil = Math.max(this._jumpLockUntil, now + 180);
+          scheduleNextCheck(24);
+          return;
+        }
+
+        // 达到最大重试次数或 450ms 上限：做最后一次瞬时补齐后收尾
+        if (Math.abs(effectiveDelta) > JUMP_ALIGN_TOLERANCE_PX) {
+          this._applyScrollTop(scroller, clampedNextTop, 'instant');
+        }
+        finishCalibration();
+      };
+
+      // 大跨距首次 instant 滚动后留 1 帧让浏览器触发展开并立即进入校准
+      scheduleNextCheck(0);
     }
 
     /**
@@ -2684,39 +3108,51 @@
     }
 
     /**
-     * 底部快捷栏：回到顶部 / 回到底部
+     * 底部快捷栏：回到顶部 / 回到底部（长对话大跨距使用 instant + 一次末帧补齐防止展开偏移）
      * @param {'top' | 'bottom'} edge
      */
     _scrollToEdge(edge) {
+      this._cancelJumpCalibration(true);
       const scroller = this._findScrollContainer();
+      const vp = this._getScrollViewport(scroller);
 
       if (edge === 'top') {
+        const useInstant = vp.scrollTop > vp.height * JUMP_INSTANT_SPAN_SCREENS;
         this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
         this._applyActiveIndex(0, true);
-        if (scroller) {
-          scroller.scrollTo({ top: 0, behavior: 'smooth' });
-        } else if (this._items[0] && this._items[0].element.isConnected) {
-          this._items[0].element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else {
-          global.scrollTo({ top: 0, behavior: 'smooth' });
+        this._applyScrollTop(scroller, 0, useInstant ? 'instant' : 'smooth');
+        if (useInstant) {
+          requestAnimationFrame(() => {
+            this._applyScrollTop(scroller, 0, 'instant');
+            this._applyActiveIndex(0, true);
+          });
         }
         return;
       }
 
       const lastIdx = Math.max(0, this._items.length - 1);
+      const useInstant = vp.maxScrollTop - vp.scrollTop > vp.height * JUMP_INSTANT_SPAN_SCREENS;
       this._jumpLockUntil = performance.now() + JUMP_LOCK_MS;
       this._applyActiveIndex(lastIdx, true);
 
       if (scroller) {
-        scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+        this._applyScrollTop(scroller, scroller.scrollHeight, useInstant ? 'instant' : 'smooth');
+        if (useInstant) {
+          requestAnimationFrame(() => {
+            if (scroller.isConnected) {
+              scroller.scrollTop = scroller.scrollHeight;
+            }
+            this._applyActiveIndex(lastIdx, true);
+          });
+        }
       } else {
         const responses = document.querySelectorAll('model-response, [data-message-author-role="model"]');
         const lastResponse = responses.length > 0 ? responses[responses.length - 1] : null;
         const tailEl = lastResponse || (this._items[lastIdx] && this._items[lastIdx].element);
         if (tailEl && tailEl.isConnected) {
-          tailEl.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          tailEl.scrollIntoView({ behavior: useInstant ? 'instant' : 'smooth', block: 'end' });
         } else {
-          global.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+          this._applyScrollTop(null, document.documentElement.scrollHeight, useInstant ? 'instant' : 'smooth');
         }
       }
     }
